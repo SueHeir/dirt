@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Bond force models for DIRT: elastic bonds, breakable bonds, sintering"
+description = "Bond force models for DIRT: elastic bonds, breakable bonds, bond plasticity"
 
 [features]
 precision-double = ["soil_core/precision-double"]

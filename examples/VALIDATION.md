@@ -46,8 +46,10 @@ tangential (sliding) spring with a Coulomb cap** on plane walls (using the
 material's `friction`), with per-contact tangential history — not just normal force.
 This unblocked `bench_sliding_friction` (now a clean flat-wall test) and let the
 `bench_column_collapse` deposit come to rest as a finite pile instead of a runaway
-monolayer (though that bench still **FAILs** its exponent gate — a genuine finite-size
-limitation confirmed cross-code against LAMMPS, see below), and let
+monolayer (that bench is nevertheless **WITHHELD**, not failed: the
+initial-condition audit below invalidated its exponent fits and its LAMMPS
+comparison, so no exponent verdict — PASS, FAIL, or finite-size explanation — is
+claimed from the retained run), and let
 `bench_angle_of_repose` stand its
 heap on a real frictional floor wall. Two examples still use a **frozen partner**
 for legitimate reasons: `oblique_impact` uses a sphere–sphere contact to exercise

@@ -58,7 +58,9 @@ contact and boundary paths.
 - Beam-like normal, shear, bending, and twisting bond response.
 - Elastic and elastoplastic axial and bending behavior.
 - Stress- and strain-based breakage, including statistical strength models.
-- Bond creation, sintering, and bonded-fiber configurations.
+- Setup-time bond creation — auto-bonding initially touching pairs, or loading a
+  LAMMPS `Bonds` section — and bonded-fiber configurations. Bonds are not formed
+  or re-formed during a run, so there is no sintering model.
 
 ### Diagnostics and output
 
@@ -180,7 +182,7 @@ individual pieces for applications that need direct control:
 | [`dirt_atom`](crates/dirt_atom/README.md) | DEM particle data, materials, radius distributions, and insertion |
 | [`dirt_granular`](crates/dirt_granular/README.md) | normal/tangential contact, adhesion, rolling/twisting, and rotation |
 | [`dirt_wall`](crates/dirt_wall/README.md) | wall geometry, contact response, motion, and servo control |
-| [`dirt_bond`](crates/dirt_bond/README.md) | bonded-particle beams, plasticity, breakage, and sintering |
+| [`dirt_bond`](crates/dirt_bond/README.md) | bonded-particle beams, plasticity, and breakage |
 | [`dirt_clump`](crates/dirt_clump/README.md) | rigid multisphere composites |
 | [`dirt_fixes`](crates/dirt_fixes/README.md) | gravity, damping, constraints, motion, and applied forces |
 | [`dirt_contact_analysis`](crates/dirt_contact_analysis/README.md) | contact records, coordination number, fabric tensor, and rattlers |

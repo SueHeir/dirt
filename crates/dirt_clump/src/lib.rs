@@ -18,21 +18,27 @@
 //!
 //! Sub-spheres of the *same* body must never push on each other — they are held
 //! rigid, so an intra-body "contact" would be a spurious internal force. This
-//! crate does **not** silently filter the neighbor list; instead it exposes
-//! [`same_body`], and every contact-force consumer is responsible for calling it
-//! to skip same-body pairs:
+//! crate does **not** silently filter the neighbor list; instead every
+//! contact-force consumer is responsible for skipping same-body pairs.
+//!
+//! The single exclusion predicate is [`dirt_atom::same_body`], which reads
+//! `DemAtom::body_id`. [`insert_clump`] writes each sub-sphere's clump id into
+//! **both** [`ClumpAtom::body_id`] (used by this crate's own integration
+//! systems) and `DemAtom::body_id` (the exclusion mirror), precisely so that
+//! force plugins can test the predicate without depending on `dirt_clump` —
+//! `dirt_granular` does not, and must not have to.
 //!
 //! ```ignore
 //! // inside a pair loop over (i, j) from the neighbor list:
-//! if same_body(&clump_data, i, j) {
+//! if dirt_atom::same_body(&dem, i, j) {
 //!     continue; // sub-spheres of one rigid body do not interact
 //! }
 //! ```
 //!
-//! [`same_body`] returns `true` only when both atoms carry a non-zero `body_id`
-//! and those ids match. The granular contact kernels in `dirt_granular` already
-//! honor this contract; any custom force plugin that iterates the neighbor list
-//! must do the same, or rigid bodies will self-repel and fly apart.
+//! It returns `true` only when both atoms carry a non-zero `body_id` and those
+//! ids match. The granular contact kernels in `dirt_granular` already honor this
+//! contract; any custom force plugin that iterates the neighbor list must do the
+//! same, or rigid bodies will self-repel and fly apart.
 //!
 //! # Rigid-body integration
 //!
@@ -1465,24 +1471,13 @@ fn try_insert_clump_with_cutoff_padding(
     Ok(def.spheres.len())
 }
 
-/// Check if two atoms belong to the same rigid body (for contact exclusion).
-///
-/// Returns `true` only when both `i` and `j` carry a non-zero `body_id` and
-/// those ids match (out-of-range indices return `false`). This is the
-/// **contact-exclusion contract**: every force plugin that iterates the
-/// neighbor list must call `same_body` and `continue` on a `true` result, so
-/// that sub-spheres of one rigid body never push on each other. The
-/// `dirt_granular` contact kernels already do this; custom force plugins must
-/// too. See the crate-level "Contact-exclusion contract" section.
-#[inline]
-pub fn same_body(clump_data: &ClumpAtom, i: usize, j: usize) -> bool {
-    if i >= clump_data.body_id.len() || j >= clump_data.body_id.len() {
-        return false;
-    }
-    let ci = clump_data.body_id[i];
-    let cj = clump_data.body_id[j];
-    ci > 0.0 && cj > 0.0 && (ci - cj).abs() < 0.5
-}
+// NOTE: the contact-exclusion predicate deliberately lives in `dirt_atom`, not
+// here. `insert_clump` mirrors each sub-sphere's clump id into
+// `DemAtom::body_id`, so force plugins call [`dirt_atom::same_body`] and never
+// need a `dirt_clump` dependency (`dirt_granular` has none). A second copy of
+// the predicate over `ClumpAtom::body_id` used to exist in this crate; it had no
+// callers and invited the two columns to drift apart, so it was removed. See the
+// crate-level "Contact-exclusion contract" section.
 
 /// Check if atom i is a rigid body sub-sphere.
 #[inline]
@@ -1911,18 +1906,17 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
             1,
         );
 
-        // Atoms 0 and 1 are in same body
-        assert!(same_body(
-            &registry.expect::<ClumpAtom>("test_same_body_exclusion"),
+        // Atoms 0 and 1 are in the same body. The predicate the contact kernels
+        // actually call reads `DemAtom::body_id`, so assert on that mirror.
+        assert!(dirt_atom::same_body(
+            &registry.expect::<DemAtom>("test_same_body_exclusion"),
             0,
             1
         ));
-        // Backward compat
-        assert!(same_body(
-            &registry.expect::<ClumpAtom>("test_same_body_exclusion"),
-            0,
-            1
-        ));
+        // The ClumpAtom column this crate integrates from must agree with it.
+        let clump = registry.expect::<ClumpAtom>("test_same_body_exclusion");
+        assert_eq!(clump.body_id[0], clump.body_id[1]);
+        assert!(clump.body_id[0] > 0.0);
     }
 
     #[test]
@@ -1954,9 +1948,9 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
         );
 
         // Sub-spheres from different bodies not excluded
-        let clump = registry.expect::<ClumpAtom>("test_different_bodies_not_excluded");
-        assert!(!same_body(&clump, 0, 2)); // body 1 sub vs body 2 sub
-        assert!(!same_body(&clump, 1, 3));
+        let dem = registry.expect::<DemAtom>("test_different_bodies_not_excluded");
+        assert!(!dirt_atom::same_body(&dem, 0, 2)); // body 1 sub vs body 2 sub
+        assert!(!dirt_atom::same_body(&dem, 1, 3));
     }
 
     #[test]

@@ -176,10 +176,11 @@ particle–particle tangential path in `dirt_granular`.
 > so a released column slid into a one-grain-thick sheet that ran to the domain
 > boundary. Adding particle–wall sliding friction to the core crate (it benefits every
 > wall-bounded granular example) fixed that failure mode — the deposit now arrests as a
-> finite pile. It did **not** by itself bring the fitted exponents into tolerance: the
-> linear-regime exponent is still outside the ±0.25 band, so the bench remains a
-> documented FAIL (see *Status*), limited by the noisy few-point fit rather than by wall
-> friction.
+> finite pile. It did **not** make the benchmark valid. The exponent fits from the
+> retained run were computed on DIRT beds that never reached their requested particle
+> counts, so neither a PASS nor a FAIL verdict on the exponent gates is claimed from
+> them: the bench is **WITHHELD** (see *Status*) until a matched initial-condition
+> rerun exists.
 
 ## References
 
