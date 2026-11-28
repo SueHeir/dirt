@@ -21,19 +21,25 @@ exchange across MPI ranks, and periodic-boundary wrapping of body centers of mas
 
 Sub-spheres of the same body are rigid relative to each other and must not
 generate contact forces between themselves. This crate does not pre-filter the
-neighbor list; instead it exposes `same_body(&clump_data, i, j)`, and **every
-force plugin that walks the neighbor list must call it and skip same-body
-pairs**:
+neighbor list; **every force plugin that walks the neighbor list must skip
+same-body pairs**.
+
+The one exclusion predicate is `dirt_atom::same_body(dem, i, j)`, over
+`DemAtom::body_id`. `insert_clump` writes each sub-sphere's clump id into both
+`ClumpAtom::body_id` (which this crate's integration systems read) and
+`DemAtom::body_id` (the exclusion mirror), so a force plugin can test the
+predicate without depending on `dirt_clump` — `dirt_granular` does not depend on
+it, and must not have to:
 
 ```rust,ignore
-if same_body(&clump_data, i, j) {
+if dirt_atom::same_body(&dem, i, j) {
     continue; // sub-spheres of one rigid body do not interact
 }
 ```
 
-`same_body` is `true` only when both atoms have a non-zero `body_id` and the ids
-match. The `dirt_granular` contact kernels already honor this; custom force
-plugins must too, or rigid bodies will self-repel and explode.
+It is `true` only when both atoms have a non-zero `body_id` and the ids match.
+The `dirt_granular` contact kernels already honor this; custom force plugins must
+too, or rigid bodies will self-repel and explode.
 
 ## Rigid-body integration
 
@@ -83,7 +89,8 @@ cargo run --release --example clump_dimer_drop --no-default-features -- \
 
 Public helpers include `insert_clump`, `compute_inertia_tensor_analytical`,
 `compute_inertia_tensor_montecarlo`, `diagonalize_inertia`, `quat_rotate`, `cross`,
-`same_body`, and `is_body_atom`.
+and `is_body_atom`. The contact-exclusion predicate is `dirt_atom::same_body`, not
+a `dirt_clump` function — see *Contact-exclusion contract* above.
 
 ## Configuration
 
