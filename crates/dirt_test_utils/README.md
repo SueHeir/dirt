@@ -24,7 +24,7 @@ use dirt_test_utils::{ParticleFixture, ParticleSpec};
 
 // Default is a valid overlapping pair; it cannot silently run a zero-atom loop.
 let fixture = ParticleFixture::new().build();
-assert_eq!(fixture.atom.nlocal, 2);
+assert_eq!(fixture.atom.nlocal(), 2);
 
 // A wall/fix test can instead use a single declared particle.
 let fixture = ParticleFixture::single(ParticleSpec::new(0, [0.0; 3], 0.001)).build();

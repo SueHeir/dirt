@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Discrete Element Method simulation framework with plugin architecture"
-readme = "../../README.md"
+readme = "README.md"
 keywords = ["dem", "discrete-element", "simulation", "granular"]
 categories = ["simulation", "science"]
 

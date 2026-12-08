@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/SueHeir/dirt"
@@ -22,30 +22,30 @@ repository = "https://github.com/SueHeir/dirt"
 # manifests retain only their local feature/default-feature choices.
 [workspace.dependencies]
 # GRASS framework
-grass_app = { git = "https://github.com/SueHeir/grass.git", rev = "83198be92efa43320b32f986d7dd72550e3bc141", version = "0.1.1" }
-grass_derive = { git = "https://github.com/SueHeir/grass.git", rev = "83198be92efa43320b32f986d7dd72550e3bc141", version = "0.1.1" }
-grass_scheduler = { git = "https://github.com/SueHeir/grass.git", rev = "83198be92efa43320b32f986d7dd72550e3bc141", version = "0.1.1" }
+grass_app = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
+grass_derive = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
+grass_scheduler = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
 # SOIL particle substrate
 # Keep every SOIL crate on one audited revision so particle layout, migration,
 # and scheduler contracts cannot drift independently.
-soil_core = { git = "https://github.com/SueHeir/soil.git", rev = "aa89792d020cfc783cf9c930847ea424f1153ba7", version = "0.1.4", default-features = false }
-soil_deform = { git = "https://github.com/SueHeir/soil.git", rev = "aa89792d020cfc783cf9c930847ea424f1153ba7", version = "0.1.4", default-features = false }
-soil_derive = { git = "https://github.com/SueHeir/soil.git", rev = "aa89792d020cfc783cf9c930847ea424f1153ba7", version = "0.1.4" }
-soil_fixes = { git = "https://github.com/SueHeir/soil.git", rev = "aa89792d020cfc783cf9c930847ea424f1153ba7", version = "0.1.4", default-features = false }
-soil_print = { git = "https://github.com/SueHeir/soil.git", rev = "aa89792d020cfc783cf9c930847ea424f1153ba7", version = "0.1.4", default-features = false }
-soil_verlet = { git = "https://github.com/SueHeir/soil.git", rev = "aa89792d020cfc783cf9c930847ea424f1153ba7", version = "0.1.4", default-features = false }
+soil_core = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
+soil_deform = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
+soil_derive = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5" }
+soil_fixes = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
+soil_print = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
+soil_verlet = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
 # DIRT workspace members
-dirt_atom = { path = "crates/dirt_atom", version = "0.1.4" }
-dirt_bond = { path = "crates/dirt_bond", version = "0.1.4" }
-dirt_clump = { path = "crates/dirt_clump", version = "0.1.4" }
-dirt_contact_analysis = { path = "crates/dirt_contact_analysis", version = "0.1.4" }
-dirt_core = { path = "crates/dirt_core", version = "0.1.4", default-features = false }
-dirt_fixes = { path = "crates/dirt_fixes", version = "0.1.4" }
-dirt_granular = { path = "crates/dirt_granular", version = "0.1.4" }
-dirt_measure_plane = { path = "crates/dirt_measure_plane", version = "0.1.4" }
-dirt_schedule = { path = "crates/dirt_schedule", version = "0.1.4" }
-dirt_test_utils = { path = "crates/dirt_test_utils", version = "0.1.4" }
-dirt_wall = { path = "crates/dirt_wall", version = "0.1.4" }
+dirt_atom = { path = "crates/dirt_atom", version = "0.1.5" }
+dirt_bond = { path = "crates/dirt_bond", version = "0.1.5" }
+dirt_clump = { path = "crates/dirt_clump", version = "0.1.5" }
+dirt_contact_analysis = { path = "crates/dirt_contact_analysis", version = "0.1.5" }
+dirt_core = { path = "crates/dirt_core", version = "0.1.5", default-features = false }
+dirt_fixes = { path = "crates/dirt_fixes", version = "0.1.5" }
+dirt_granular = { path = "crates/dirt_granular", version = "0.1.5" }
+dirt_measure_plane = { path = "crates/dirt_measure_plane", version = "0.1.5" }
+dirt_schedule = { path = "crates/dirt_schedule", version = "0.1.5" }
+dirt_test_utils = { path = "crates/dirt_test_utils", version = "0.1.5" }
+dirt_wall = { path = "crates/dirt_wall", version = "0.1.5" }
 # Shared third-party crates
 libffi-sys = { version = "2.3.0", features = ["system"] }
 rand = "0.9"
