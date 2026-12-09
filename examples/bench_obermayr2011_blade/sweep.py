@@ -166,7 +166,9 @@ def write_loose_lattice(path, ly, seed=1):
     a = 2.3 * R
     nx = int((X_LEN - 2 * R) / a)
     ny = int((ly - 0.001 - 2 * R) / a)
-    target_n = int(0.635 * X_LEN * (ly - 0.001) * (Z_SURF + 2 * R) / (4 / 3 * math.pi * R ** 3))
+    # 0.70 > the ~0.62-0.64 random packing a gravity-poured bed reaches, so the
+    # settled bed always overfills Z_SURF and is then trimmed flat by the binary.
+    target_n = int(0.70 * X_LEN * (ly - 0.001) * (Z_SURF + 2 * R) / (4 / 3 * math.pi * R ** 3))
     nz = math.ceil(target_n / (nx * ny))
     with open(path, "w") as f:
         f.write("x,y,z,radius\n")
@@ -412,15 +414,179 @@ def stage_analyze(args):
     axs[0][0].legend(fontsize=6)
     fig.tight_layout()
     fig.savefig(pdir / "draft_vs_distance.png", dpi=110)
+    analyze_triaxial(plt)
     print("wrote", pdir)
+
+
+# ── Triaxial calibration check (Sec 2.3, 3.2) ───────────────────────────────
+# The paper calibrates mu = 0.07 so that its non-rotational DEM reproduces the
+# steel-ball triaxial friction angle phi = 18.3 deg (Sec 2.4.1, Fig. 4).  We run
+# the same cubic frictionless-wall cell with mu = 0.07 and check that DIRT's peak
+# phi (Eq. 24) lands near 18.3 deg.  Pre-registered band: +-3 deg.
+TRI_L = 0.045          # cube side, > 10 particle diameters (Sec 2.3.1)
+TRI_SIGMA3 = P_TYP     # ASSUMPTION: calibrate at the blade test's typical pressure
+TRI_PHI_REF = 18.3     # Sec 2.4.1: measured phi for steel balls
+TRI_PHI_BAND = 3.0
+# Eq. (22): I = 3/2 hdot/h0 d sqrt(rho_g/sigma3) < 1e-2  ->  hdot < ~0.04 m/s.
+TRI_AXIAL_SPEED = 0.02
+
+
+def stage_triaxial(args):
+    import random
+    rnd = random.Random(3)
+    d = HERE / "out" / "triaxial"
+    d.mkdir(parents=True, exist_ok=True)
+    a = 2.1 * R
+    n1 = int((TRI_L - 2 * R) / a)
+    with open(d / "lattice.csv", "w") as f:
+        f.write("x,y,z,radius\n")
+        for k in range(n1):
+            for j in range(n1):
+                for i in range(n1):
+                    p = [R * 1.1 + a * q + rnd.uniform(-0.1, 0.1) * R for q in (i, j, k)]
+                    f.write(f"{p[0]:.7e},{p[1]:.7e},{p[2]:.7e},{R:.7e}\n")
+    L = TRI_L
+    consol = int(round(args.consol_secs / DT))
+    shear = int(round(args.shear_strain * 0.8 * L / TRI_AXIAL_SPEED / DT))
+    rel = os.path.relpath(d, ROOT)
+    walls = ""
+    for name, ax, pos, nrm in (("x_lo", "x", 0.0, 1), ("x_hi", "x", L, -1),
+                               ("y_lo", "y", 0.0, 1), ("y_hi", "y", L, -1),
+                               ("z_lo", "z", 0.0, 1), ("z_hi", "z", L, -1)):
+        f0 = TRI_SIGMA3 * L * L
+        servo = "" if name == "z_lo" else (
+            f"servo = {{ target_force = {f0:.6e}, max_velocity = 0.05, gain = 5.0e-3 }}\n")
+        walls += f"""
+[[wall]]
+name = "{name}"
+point_{ax} = {pos}
+normal_{ax} = {float(nrm)}
+material = "slip"
+{servo}"""
+    toml = f"""
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = -0.005
+x_high = {L + 0.005}
+y_low = -0.005
+y_high = {L + 0.005}
+z_low = -0.005
+z_high = {L + 0.005}
+boundary_x = "fixed"
+boundary_y = "fixed"
+boundary_z = "fixed"
+
+[neighbor]
+skin_fraction = 1.1
+bin_size = {4.4 * R:.6e}
+
+# ASSUMPTION: gravity off in the cell (the paper does not state it; at
+# sigma3 ~ 2 kPa the self-weight of a 45 mm steel-ball column would be comparable).
+[gravity]
+gz = 0.0
+
+[dem]
+contact_model = "hooke"
+
+[[dem.materials]]
+name = "steel"
+youngs_mod = {E_HAT:.6e}
+poisson_ratio = 0.3
+restitution = {RESTITUTION:.6f}
+friction = {MU}
+kn = {KN:.6e}
+kt = {KT:.6e}
+
+[[dem.materials]]
+name = "slip"
+youngs_mod = {E_HAT:.6e}
+poisson_ratio = 0.3
+restitution = {RESTITUTION:.6f}
+friction = 0.0
+kn = {KN:.6e}
+kt = {KT:.6e}
+{walls}
+[[particles.insert]]
+source = "file"
+file = "{rel}/lattice.csv"
+format = "csv"
+material = "steel"
+radius = {R}
+density = {RHO_G}
+columns = {{ x = 0, y = 1, z = 2, radius = 3 }}
+
+[obermayr_blade]
+mode = "triaxial"
+lock_rotation = true
+output_csv = "triaxial.csv"
+sample_interval = 200
+sigma3 = {TRI_SIGMA3:.4f}
+shear_start_step = {consol}
+axial_speed = {TRI_AXIAL_SPEED}
+
+[[run]]
+name = "triaxial"
+steps = {consol + shear}
+thermo = 5000
+dt = {DT:.6e}
+
+[output]
+dir = "{rel}"
+"""
+    (d / "config.toml").write_text(toml)
+    print(f"triaxial: {n1 ** 3} particles, sigma3={TRI_SIGMA3:.0f} Pa, consol={consol} shear={shear}")
+    subprocess.run([binary(args), str(d / "config.toml")], cwd=ROOT, check=True)
+
+
+def analyze_triaxial(plt):
+    import numpy as np
+    p = HERE / "out" / "triaxial" / "triaxial.csv"
+    if not p.exists():
+        print("triaxial: WITHHELD (no out/triaxial/triaxial.csv)")
+        return None
+    t = np.genfromtxt(p, delimiter=",", names=True)
+    # Smooth the stress ratio over 5 samples (1000 steps) before taking the
+    # peak, and ignore samples where the lateral servo is off its target by
+    # more than 20 % (the peak must be a sigma3 = const peak, Sec 2.3.1).
+    k = 5
+    ratio = np.convolve(t["ratio_s1_s3"], np.ones(k) / k, mode="same")
+    s3ok = np.abs(t["sigma3"] / TRI_SIGMA3 - 1.0) <= 0.2
+    m = (t["eps1"] >= 0.005) & s3ok
+    i = int(np.argmax(np.where(m, ratio, -1)))
+    peak = float(ratio[i])
+    phi = math.degrees(math.asin((peak - 1) / (peak + 1)))
+    ok = abs(phi - TRI_PHI_REF) <= TRI_PHI_BAND
+    print(f"triaxial: peak phi = {phi:.2f} deg at eps1 = {t['eps1'][i]:.4f} "
+          f"(ref {TRI_PHI_REF} +- {TRI_PHI_BAND}) -> {'PASS' if ok else 'FAIL'}")
+    fig, axs = plt.subplots(1, 2, figsize=(10, 4))
+    axs[0].plot(100 * t["eps1"], t["ratio_s1_s3"], "-", color="0.75", lw=0.8, label="raw")
+    axs[0].plot(100 * t["eps1"], ratio, "-", color="C0", label="5-sample mean")
+    sref = math.sin(math.radians(TRI_PHI_REF))
+    axs[0].axhline((1 + sref) / (1 - sref), ls="--", color="k", label=f"phi = {TRI_PHI_REF} deg (measured)")
+    axs[0].set_xlabel("axial strain eps1 (%)")
+    axs[0].set_ylabel("sigma1 / sigma3")
+    axs[0].legend()
+    axs[0].set_title(f"DIRT triaxial, mu={MU}, sigma3={TRI_SIGMA3:.0f} Pa: peak phi={phi:.1f} deg")
+    axs[1].plot(100 * t["eps1"], 100 * t["eps_v"], "-")
+    axs[1].set_xlabel("axial strain eps1 (%)")
+    axs[1].set_ylabel("volumetric strain eps_v (%) (+ = dilation)")
+    fig.tight_layout()
+    fig.savefig(HERE / "plots" / "triaxial.png", dpi=120)
+    return dict(phi=phi, ok=ok)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["bed", "cut", "analyze", "params"])
+    ap.add_argument("stage", choices=["bed", "cut", "triaxial", "analyze", "params"])
+    ap.add_argument("--consol-secs", type=float, default=0.5)
+    ap.add_argument("--shear-strain", type=float, default=0.15)
     ap.add_argument("--w", type=int, default=100)
     ap.add_argument("--z", type=int, default=40)
-    ap.add_argument("--settle-secs", type=float, default=0.25)
+    ap.add_argument("--settle-secs", type=float, default=0.5)
     ap.add_argument("--max-steps", type=int, default=0)
     ap.add_argument("--bin", default=str(ROOT / "target/release/examples/bench_obermayr2011_blade"))
     args = ap.parse_args()
@@ -429,7 +595,7 @@ def main():
               f"m={MASS:.4e} dt={DT:.4e} v_sim={V_SIM:.4f} (v_exp={V_EXP}) "
               f"steps_cut={int(TRAVEL / V_SIM / DT)}")
         return
-    {"bed": stage_bed, "cut": stage_cut, "analyze": stage_analyze}[args.stage](args)
+    {"bed": stage_bed, "cut": stage_cut, "triaxial": stage_triaxial, "analyze": stage_analyze}[args.stage](args)
 
 
 if __name__ == "__main__":

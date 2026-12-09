@@ -1,3 +1,5 @@
 out/*/lattice.csv
 out/*/start.csv
 out/bed_*/bed.csv
+out/logs/
+out/triaxial/config.toml
