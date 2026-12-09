@@ -324,3 +324,7 @@ path = "examples/bench_mesh_wall_mpi/main.rs"
 [[example]]
 name = "bench_lammps_head_to_head"
 path = "examples/bench_lammps_head_to_head/main.rs"
+
+[[example]]
+name = "bench_lpbf_recoating"
+path = "examples/bench_lpbf_recoating/main.rs"
