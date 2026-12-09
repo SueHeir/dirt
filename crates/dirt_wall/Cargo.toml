@@ -15,6 +15,7 @@ precision-mixed = ["soil_core/precision-mixed"]
 precision-single = ["soil_core/precision-single"]
 
 [dependencies]
+field_geom.workspace = true
 soil_core = { workspace = true, default-features = false }
 grass_app.workspace = true
 grass_scheduler.workspace = true

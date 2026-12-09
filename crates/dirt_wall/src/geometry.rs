@@ -1,5 +1,6 @@
 //! Runtime wall geometry and state.
 
+use crate::mesh::{MeshTelemetry, WallMesh};
 use crate::motion::WallMotion;
 use soil_core::region::Region;
 
@@ -183,6 +184,7 @@ pub struct WallRegion {
 /// [`WallSpringStore`](crate::springs::WallSpringStore), a per-atom
 /// `soil_core::AtomData`, for the reasons and the measurement in
 /// [`crate::springs`].
+#[derive(Default)]
 pub struct Walls {
     /// Plane walls.
     pub planes: Vec<WallPlane>,
@@ -200,6 +202,10 @@ pub struct Walls {
     pub regions: Vec<WallRegion>,
     /// Per-region active flags (parallel to `regions`).
     pub region_active: Vec<bool>,
+    /// STL/BVH triangle-mesh walls.
+    pub meshes: Vec<WallMesh>,
+    /// Per-mesh active flags (parallel to `meshes`).
+    pub mesh_active: Vec<bool>,
     /// Elapsed simulation time (seconds), used for oscillation phase tracking.
     pub time: f64,
 }
@@ -231,6 +237,11 @@ impl Walls {
                 self.region_active[i] = false;
             }
         }
+        for (i, wall) in self.meshes.iter().enumerate() {
+            if wall.name.as_deref() == Some(name) {
+                self.mesh_active[i] = false;
+            }
+        }
     }
 
     /// Activate all walls (of any type) whose `name` matches the given string.
@@ -259,5 +270,27 @@ impl Walls {
                 self.region_active[i] = true;
             }
         }
+        for (i, wall) in self.meshes.iter().enumerate() {
+            if wall.name.as_deref() == Some(name) {
+                self.mesh_active[i] = true;
+            }
+        }
+    }
+
+    /// Append a [`WallMesh`] (initially active) and return its index.
+    pub fn push_mesh(&mut self, mesh: WallMesh) -> usize {
+        let idx = self.meshes.len();
+        self.meshes.push(mesh);
+        self.mesh_active.push(true);
+        idx
+    }
+
+    /// Look up the latest global [`MeshTelemetry`] for the first mesh wall with
+    /// the given `name`.
+    pub fn mesh_telemetry_by_name(&self, name: &str) -> Option<MeshTelemetry> {
+        self.meshes
+            .iter()
+            .find(|m| m.name.as_deref() == Some(name))
+            .map(|m| m.telemetry)
     }
 }

@@ -66,13 +66,13 @@ pub const WALL_SPRING_LEN: usize = 6;
 
 /// One wall's spring history for one atom.
 ///
-/// `kind` is `0 = plane, 1 = cylinder, 2 = sphere, 3 = region` and `index` is
-/// the position within that list — the same `(wall_kind, wall_index)` the
-/// old `Walls` maps used in their key, and global for the reason given in the
-/// [module documentation](self).
+/// `kind` is `0 = plane, 1 = cylinder, 2 = sphere, 3 = region, 4 = mesh` and
+/// `index` is the position within that list — the same `(wall_kind, wall_index)`
+/// the old `Walls` maps used in their key, and global for the reason given in
+/// the [module documentation](self).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WallSpring {
-    /// Wall kind: 0 = plane, 1 = cylinder, 2 = sphere, 3 = region.
+    /// Wall kind: 0 = plane, 1 = cylinder, 2 = sphere, 3 = region, 4 = mesh.
     pub kind: u8,
     /// Index within the list selected by [`kind`](Self::kind).
     pub index: u32,

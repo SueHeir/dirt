@@ -23,6 +23,7 @@ pub(crate) fn curved_or_region_wall_surface_energy_warning(
         "cylinder" => "cylinder",
         "sphere" => "sphere",
         "region" => "region",
+        "mesh" => "mesh",
         _ => return None,
     };
     let surface_energy = *material_table.surface_energy.get(material_index)?;
@@ -87,13 +88,54 @@ pub struct ServoDef {
     pub gain: f64,
 }
 
+/// Constant-speed rotation parameters for an STL mesh wall (LIGGGHTS `fix move/mesh rotate`).
+///
+/// Specify either `omega` (rad/s) or `period` (s, where `omega = 2π / period`),
+/// not both.
+///
+/// # TOML
+/// ```toml
+/// rotate = { origin = [0.0, 0.0, 0.0], axis = [0.0, 0.0, 1.0], omega = 6.283185307 }
+/// ```
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct MeshRotateDef {
+    /// Point on the rotation axis in mesh-local coordinates `[x, y, z]` (m).
+    pub origin: [f64; 3],
+    /// Direction of the rotation axis `[ax, ay, az]` (normalized on build).
+    pub axis: [f64; 3],
+    /// Constant angular speed in rad/s (mutually exclusive with `period`).
+    #[serde(default)]
+    pub omega: Option<f64>,
+    /// Rotation period in seconds (`omega = 2π / period`; mutually exclusive with `omega`).
+    #[serde(default)]
+    pub period: Option<f64>,
+}
+
+/// Sinusoidal translation parameters for an STL mesh wall (LIGGGHTS `fix move/mesh wiggle`).
+///
+/// Displaces the mesh as `T(t) = amplitude * sin(2π * frequency * t)`.
+///
+/// # TOML
+/// ```toml
+/// wiggle = { amplitude = [0.001, 0.0, 0.0], frequency = 50.0 }
+/// ```
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct MeshWiggleDef {
+    /// Peak displacement vector `[ax, ay, az]` (m).
+    pub amplitude: [f64; 3],
+    /// Oscillation frequency (Hz).
+    pub frequency: f64,
+}
+
 /// TOML definition of a single wall entry (`[[wall]]`).
 ///
 /// This is a union struct: different fields are relevant depending on `type`.
 /// See the [module-level docs](self) for TOML examples of each wall type.
 #[derive(Deserialize, Clone)]
 pub struct WallDef {
-    /// Wall type: `"plane"` (default), `"cylinder"`, `"sphere"`, or `"region"`.
+    /// Wall type: `"plane"` (default), `"cylinder"`, `"sphere"`, `"region"`, or `"mesh"`.
     #[serde(default = "default_wall_type", rename = "type")]
     pub wall_type: String,
 
@@ -176,6 +218,39 @@ pub struct WallDef {
     /// Region definition for `type = "region"` walls.
     #[serde(default)]
     pub region: Option<Region>,
+    // ── STL mesh wall fields ────────────────────────────────────────────
+    /// Path to an ASCII or binary STL file (`type = "mesh"`).
+    #[serde(default)]
+    pub file: Option<String>,
+    /// If `true`, treat the STL mesh as a thin two-sided open sheet (unsigned
+    /// closest-point distance) instead of a signed watertight solid.
+    #[serde(default)]
+    pub two_sided: Option<bool>,
+    /// Signed-distance sign method for `type = "mesh"`: `"pseudonormal"`
+    /// (default, exact on watertight meshes) or `"winding"` (generalized
+    /// winding number).
+    #[serde(default)]
+    pub sign_method: Option<String>,
+    /// Uniform vertex scale factor applied when loading an STL mesh (default: 1.0).
+    #[serde(default)]
+    pub scale: Option<f64>,
+    /// Static initial translation `[dx, dy, dz]` applied to vertices on STL load.
+    #[serde(default)]
+    pub offset: Option<[f64; 3]>,
+    /// Spatial vertex welding tolerance on STL load (default: 0.0 = exact bit-match).
+    #[serde(default)]
+    pub weld_tolerance: Option<f64>,
+    /// Local reference point `[x, y, z]` for reaction torque telemetry
+    /// (defaults to `rotate.origin` when rotating, else `[0, 0, 0]`).
+    #[serde(default)]
+    pub torque_origin: Option<[f64; 3]>,
+    /// Constant-speed rotation parameters (`type = "mesh"`). May be combined
+    /// with `velocity` for simultaneous translation and rotation.
+    #[serde(default)]
+    pub rotate: Option<MeshRotateDef>,
+    /// Sinusoidal translation parameters (`type = "mesh"`).
+    #[serde(default)]
+    pub wiggle: Option<MeshWiggleDef>,
     /// Wall temperature in K (None = no wall heat transfer).
     #[serde(default)]
     pub temperature: Option<f64>,

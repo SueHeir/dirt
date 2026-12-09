@@ -1,8 +1,8 @@
-//! Plane-wall motion modes and update systems.
+//! Wall motion modes, update systems, and mesh telemetry reduction.
 
 use crate::geometry::Walls;
 use grass_scheduler::prelude::*;
-use soil_core::Atom;
+use soil_core::{Atom, CommResource};
 
 /// Wall motion mode at runtime (plane walls only).
 pub enum WallMotion {
@@ -105,6 +105,14 @@ pub fn wall_move(mut walls: ResMut<Walls>, atoms: Res<Atom>) {
         }
     }
 
+    let nmeshes = walls.meshes.len();
+    for idx in 0..nmeshes {
+        if !walls.mesh_active[idx] {
+            continue;
+        }
+        walls.meshes[idx].advance_motion(time, dt);
+    }
+
     walls.time += dt;
 }
 
@@ -125,5 +133,43 @@ pub fn wall_zero_force_accumulators(mut walls: ResMut<Walls>) {
     }
     for wall in &mut walls.regions {
         wall.force_accumulator = 0.0;
+    }
+    for mesh in &mut walls.meshes {
+        mesh.force_accumulator = 0.0;
+        mesh.local_telemetry.reset();
+        mesh.telemetry.reset();
+    }
+}
+
+/// Reduce per-mesh reaction force and torque telemetry across MPI ranks.
+///
+/// Runs in [`ParticleSimScheduleSet::PostForce`]. When no mesh walls are
+/// registered, performs zero MPI communication. When `CommResource` is absent
+/// (single-rank standalone tests), copies `local_telemetry` into `telemetry`.
+pub fn wall_reduce_mesh_telemetry(mut walls: ResMut<Walls>, comm: Option<Res<CommResource>>) {
+    if walls.meshes.is_empty() {
+        return;
+    }
+    if let Some(comm) = comm {
+        for mesh in &mut walls.meshes {
+            let loc = mesh.local_telemetry;
+            mesh.telemetry.force = [
+                comm.all_reduce_sum_f64(loc.force[0]),
+                comm.all_reduce_sum_f64(loc.force[1]),
+                comm.all_reduce_sum_f64(loc.force[2]),
+            ];
+            mesh.telemetry.torque = [
+                comm.all_reduce_sum_f64(loc.torque[0]),
+                comm.all_reduce_sum_f64(loc.torque[1]),
+                comm.all_reduce_sum_f64(loc.torque[2]),
+            ];
+            mesh.telemetry.normal_force_sum = comm.all_reduce_sum_f64(loc.normal_force_sum);
+            mesh.telemetry.contact_count =
+                comm.all_reduce_sum_f64(loc.contact_count as f64).round() as u64;
+        }
+    } else {
+        for mesh in &mut walls.meshes {
+            mesh.telemetry = mesh.local_telemetry;
+        }
     }
 }

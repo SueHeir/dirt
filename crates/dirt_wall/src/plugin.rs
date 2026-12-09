@@ -3,12 +3,16 @@
 use crate::config::{curved_or_region_wall_surface_energy_warning, WallDef};
 use crate::contact::wall_contact_force;
 use crate::geometry::{WallCylinder, WallPlane, WallRegion, WallSphere, Walls};
-use crate::motion::{wall_move, wall_zero_force_accumulators, WallMotion};
+use crate::mesh::{MeshMotion, MeshSurfaceMode, WallMesh};
+use crate::motion::{
+    wall_move, wall_reduce_mesh_telemetry, wall_zero_force_accumulators, WallMotion,
+};
+use crate::springs::WallSpringStore;
 use dirt_atom::MaterialTable;
 use dirt_schedule::WALL_CONTACT;
+use field_geom::SignMethod;
 use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
-use crate::springs::WallSpringStore;
 use soil_core::{register_atom_data, Config, ParticleSimScheduleSet};
 
 // ── Plugin ──────────────────────────────────────────────────────────────────
@@ -104,6 +108,7 @@ impl Plugin for WallPlugin {
             let mut cylinders = Vec::new();
             let mut spheres = Vec::new();
             let mut regions: Vec<WallRegion> = Vec::new();
+            let mut meshes: Vec<WallMesh> = Vec::new();
 
             for w in &wall_defs {
                 let mat_idx = match material_table.find_material(&w.material) {
@@ -207,6 +212,13 @@ impl Plugin for WallPlugin {
                             temperature: w.temperature,
                         });
                     }
+                    "mesh" => {
+                        let mesh = build_wall_mesh_from_def(w, mat_idx).unwrap_or_else(|e| {
+                            eprintln!("ERROR: mesh wall failed to build: {e}");
+                            panic!("WallPlugin preflight should reject invalid mesh wall");
+                        });
+                        meshes.push(mesh);
+                    }
                     "plane" => {
                         let mag = (w.normal_x * w.normal_x
                             + w.normal_y * w.normal_y
@@ -270,7 +282,7 @@ impl Plugin for WallPlugin {
                     }
                     other => {
                         eprintln!(
-                            "ERROR: unknown wall type in [[wall]]: '{}'. Expected 'plane', 'cylinder', 'sphere', or 'region'",
+                            "ERROR: unknown wall type in [[wall]]: '{}'. Expected 'plane', 'cylinder', 'sphere', 'region', or 'mesh'",
                             other
                         );
                         panic!("WallPlugin preflight should reject unknown wall types");
@@ -283,6 +295,7 @@ impl Plugin for WallPlugin {
             let nc = cylinders.len();
             let ns = spheres.len();
             let nr = regions.len();
+            let nm = meshes.len();
             Walls {
                 planes,
                 active: vec![true; np],
@@ -292,6 +305,8 @@ impl Plugin for WallPlugin {
                 sphere_active: vec![true; ns],
                 regions,
                 region_active: vec![true; nr],
+                meshes,
+                mesh_active: vec![true; nm],
                 time: 0.0,
             }
         };
@@ -310,6 +325,10 @@ impl Plugin for WallPlugin {
         app.add_update_system(
             wall_contact_force.label(WALL_CONTACT),
             ParticleSimScheduleSet::Force,
+        );
+        app.add_update_system(
+            wall_reduce_mesh_telemetry,
+            ParticleSimScheduleSet::PostForce,
         );
     }
 
@@ -410,10 +429,158 @@ fn validate_wall_plugin_config(app: &mut App) -> Result<(), AppError> {
                     return Err(AppError::message("region wall requires a 'region' field"));
                 }
             }
+            "mesh" => {
+                validate_mesh_wall_def(&wall)?;
+            }
             other => return Err(AppError::message(format!(
-                "unknown wall type in [[wall]]: '{other}'. Expected 'plane', 'cylinder', 'sphere', or 'region'"
+                "unknown wall type in [[wall]]: '{other}'. Expected 'plane', 'cylinder', 'sphere', 'region', or 'mesh'"
             ))),
         }
     }
     Ok(())
+}
+
+fn parse_mesh_sign_method(raw: Option<&str>) -> Result<SignMethod, AppError> {
+    match raw.unwrap_or("pseudonormal") {
+        "pseudonormal" => Ok(SignMethod::Pseudonormal),
+        "winding" => Ok(SignMethod::WindingNumber),
+        other => Err(AppError::message(format!(
+            "mesh wall sign_method must be 'pseudonormal' or 'winding', got '{other}'"
+        ))),
+    }
+}
+
+fn parse_mesh_motion(wall: &WallDef) -> Result<MeshMotion, AppError> {
+    if let Some(ref wig) = wall.wiggle {
+        if wall.velocity.is_some() || wall.rotate.is_some() {
+            return Err(AppError::message(
+                "mesh wall 'wiggle' cannot be combined with 'velocity' or 'rotate'",
+            ));
+        }
+        if !wig.frequency.is_finite() || wig.frequency < 0.0 {
+            return Err(AppError::message(format!(
+                "mesh wall wiggle frequency must be finite and >= 0, got {}",
+                wig.frequency
+            )));
+        }
+        return Ok(MeshMotion::Oscillate {
+            amplitude: wig.amplitude,
+            frequency: wig.frequency,
+        });
+    }
+
+    let rot = if let Some(ref r) = wall.rotate {
+        let mag = (r.axis[0] * r.axis[0] + r.axis[1] * r.axis[1] + r.axis[2] * r.axis[2]).sqrt();
+        if !mag.is_finite() || mag <= 1e-15 {
+            return Err(AppError::message(
+                "mesh wall rotate 'axis' must be a non-zero finite vector",
+            ));
+        }
+        let unit_axis = [r.axis[0] / mag, r.axis[1] / mag, r.axis[2] / mag];
+        let omega = match (r.omega, r.period) {
+            (Some(w), None) => {
+                if !w.is_finite() {
+                    return Err(AppError::message("mesh wall rotate 'omega' must be finite"));
+                }
+                w
+            }
+            (None, Some(p)) => {
+                if !p.is_finite() || p.abs() <= 1e-15 {
+                    return Err(AppError::message(
+                        "mesh wall rotate 'period' must be finite and non-zero",
+                    ));
+                }
+                2.0 * std::f64::consts::PI / p
+            }
+            (Some(_), Some(_)) => {
+                return Err(AppError::message(
+                    "mesh wall rotate must specify either 'omega' or 'period', not both",
+                ));
+            }
+            (None, None) => {
+                return Err(AppError::message(
+                    "mesh wall rotate requires either 'omega' or 'period'",
+                ));
+            }
+        };
+        Some((r.origin, unit_axis, omega))
+    } else {
+        None
+    };
+
+    match (wall.velocity, rot) {
+        (None, None) => Ok(MeshMotion::Static),
+        (Some(velocity), None) => Ok(MeshMotion::Translate { velocity }),
+        (None, Some((origin, axis, omega))) => Ok(MeshMotion::Rotate {
+            origin,
+            axis,
+            omega,
+        }),
+        (Some(velocity), Some((origin, axis, omega))) => Ok(MeshMotion::TranslateRotate {
+            velocity,
+            origin,
+            axis,
+            omega,
+        }),
+    }
+}
+
+fn validate_mesh_wall_def(wall: &WallDef) -> Result<(), AppError> {
+    let file = wall
+        .file
+        .as_deref()
+        .ok_or_else(|| AppError::message("mesh wall requires a 'file' STL path"))?;
+    let scale = wall.scale.unwrap_or(1.0);
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(AppError::message(format!(
+            "mesh wall 'scale' must be finite and > 0, got {scale}"
+        )));
+    }
+    let weld_tolerance = wall.weld_tolerance.unwrap_or(0.0);
+    if !weld_tolerance.is_finite() || weld_tolerance < 0.0 {
+        return Err(AppError::message(format!(
+            "mesh wall 'weld_tolerance' must be finite and >= 0, got {weld_tolerance}"
+        )));
+    }
+    let sign_method = parse_mesh_sign_method(wall.sign_method.as_deref())?;
+    let _ = parse_mesh_motion(wall)?;
+    let offset = wall.offset.unwrap_or([0.0; 3]);
+    WallMesh::from_stl_file(file, 0, scale, offset, weld_tolerance, sign_method)
+        .map_err(|e| AppError::message(format!("mesh wall '{file}': {e}")))?;
+    Ok(())
+}
+
+fn build_wall_mesh_from_def(wall: &WallDef, mat_idx: usize) -> Result<WallMesh, AppError> {
+    let file = wall
+        .file
+        .as_deref()
+        .ok_or_else(|| AppError::message("mesh wall requires a 'file' STL path"))?;
+    let scale = wall.scale.unwrap_or(1.0);
+    let offset = wall.offset.unwrap_or([0.0; 3]);
+    let weld_tolerance = wall.weld_tolerance.unwrap_or(0.0);
+    let sign_method = parse_mesh_sign_method(wall.sign_method.as_deref())?;
+    let motion = parse_mesh_motion(wall)?;
+
+    let mut mesh =
+        WallMesh::from_stl_file(file, mat_idx, scale, offset, weld_tolerance, sign_method)
+            .map_err(|e| AppError::message(format!("mesh wall '{file}': {e}")))?;
+
+    let mode = if wall.two_sided.unwrap_or(false) {
+        MeshSurfaceMode::TwoSided
+    } else {
+        MeshSurfaceMode::Signed {
+            inside: wall.inside.unwrap_or(false),
+        }
+    };
+    mesh = mesh.with_surface_mode(mode).with_motion(motion);
+    if let Some(origin) = wall.torque_origin {
+        mesh = mesh.with_torque_origin(origin);
+    }
+    if let Some(ref name) = wall.name {
+        mesh = mesh.with_name(name.clone());
+    }
+    if let Some(temp) = wall.temperature {
+        mesh = mesh.with_temperature(temp);
+    }
+    Ok(mesh)
 }
