@@ -88,7 +88,7 @@ fix is reported as a follow-up, not made in this PR.
 python3 examples/bench_chen2019_lpbf_powder_spreading/sweep.py --generate-only
 # run a subset concurrently, each capped at MAX_SECS (Mac or local)
 bash examples/bench_chen2019_lpbf_powder_spreading/run_cases.sh 4200 g1_sa1_h100 g1_sa2_h100 ...
-# validate + regenerate plots/ and data/ from cases/*/out/summary.json
+# validate + regenerate plots/ and results/ from cases/*/out/summary.json
 python3 examples/bench_chen2019_lpbf_powder_spreading/sweep.py --plot-only
 ```
 
@@ -113,4 +113,4 @@ code, wall time and host.
 
 ## Results
 
-See the section below (filled from `data/validation_summary.json`).
+See the section below (filled from `results/validation_summary.json`).

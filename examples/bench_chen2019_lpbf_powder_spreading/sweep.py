@@ -38,7 +38,9 @@ from typing import Any
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parent.parent
 CASES_DIR = BENCH_DIR / "cases"
-DATA_DIR = BENCH_DIR / "data"
+# `results/` (not `data/`, which the repo .gitignore excludes) so the committed
+# per-case summaries and verdict are versioned alongside the plots.
+DATA_DIR = BENCH_DIR / "results"
 PLOTS_DIR = BENCH_DIR / "plots"
 
 # ---------------------------------------------------------------------------
@@ -700,6 +702,9 @@ def write_summary_tables(results: dict[str, dict[str, Any]], validation: dict[st
             w.writerow(results[cid])
 
     (DATA_DIR / "validation_summary.json").write_text(json.dumps(validation, indent=2) + "\n")
+    # *.csv is git-ignored repo-wide; keep a JSON copy of the per-case table.
+    rows = [{k: results[cid].get(k) for k in fields} for cid in sorted(results.keys())]
+    (DATA_DIR / "sweep_results.json").write_text(json.dumps(rows, indent=2) + "\n")
 
 
 def generate_plots(results: dict[str, dict[str, Any]]) -> None:
