@@ -45,7 +45,7 @@ material = "steel316l"
 count = 3600
 density = 7800.0
 radius = { distribution = "discrete", values = [30.4e-6, 31.15e-6, 31.95e-6, 32.65e-6, 33.6e-6, 34.75e-6, 35.5e-6, 36.4e-6, 37.3e-6, 38.3e-6, 39.5e-6, 40.95e-6], weights = [0.0085, 0.0485, 0.0724, 0.1059, 0.1496, 0.1652, 0.1456, 0.1165, 0.0884, 0.0566, 0.0329, 0.0099] }
-region = { type = "block", min = [0.00045, 0.0, 0.00005], max = [0.00145, 0.0008, 0.0026] }
+region = { type = "block", min = [0.00045, 0.000041, 0.00005], max = [0.00145, 0.000759, 0.0026] }  # inset r_max in Y, see sweep.py
 
 # Baseplate (z = 0)
 [[wall]]
