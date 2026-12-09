@@ -77,6 +77,17 @@ struct SpreadingConfig {
     relax_write_interval: usize,
     /// Maximum particle radius (m) for blade bound padding.
     max_radius: f64,
+    /// v2 setup: place the ROI after the toe of the slumped pile, measured when
+    /// the blade starts. `meas_x_low/high` and `blade_end_x` from the config are
+    /// then a lower bound and are shifted downstream as a block.
+    roi_after_toe: bool,
+    /// Particle-x quantile taken as the toe of the slumped pile (e.g. 0.99), so a
+    /// few free-rolling escapees do not define it.
+    toe_quantile: f64,
+    /// Gap between the toe and the ROI start (m).
+    toe_margin: f64,
+    /// Largest permitted blade end x (m); the shifted ROI is clamped to fit.
+    x_limit: f64,
 }
 
 impl Default for SpreadingConfig {
@@ -97,6 +108,10 @@ impl Default for SpreadingConfig {
             sample_interval: 2000,
             relax_write_interval: 10000,
             max_radius: 50.0e-6,
+            roi_after_toe: false,
+            toe_quantile: 0.99,
+            toe_margin: 200.0e-6,
+            x_limit: f64::INFINITY,
         }
     }
 }
@@ -120,6 +135,12 @@ struct SpreadingTracker {
     flow_diag: Vec<(usize, f64, usize)>,
     /// Maximum dimensionless overlap delta / R_min observed during spreading.
     max_overlap_ratio: f64,
+    /// Toe x of the slumped pile at blade start (m); NaN when not measured.
+    toe_x: f64,
+    /// Particles already inside the (final) ROI x-range at blade start.
+    n_in_roi_at_start: usize,
+    /// True if the ROI could not be placed after the toe within `x_limit`.
+    roi_clamped: bool,
 }
 
 impl SpreadingTracker {
@@ -136,6 +157,9 @@ impl SpreadingTracker {
             flow_rows: Vec::new(),
             flow_diag: Vec::new(),
             max_overlap_ratio: 0.0,
+            toe_x: f64::NAN,
+            n_in_roi_at_start: 0,
+            roi_clamped: false,
         }
     }
 }
@@ -247,10 +271,51 @@ fn init_settling(mut walls: ResMut<Walls>, comm: Res<CommResource>) {
 }
 
 fn start_spreading(
+    atoms: Res<Atom>,
     mut walls: ResMut<Walls>,
     mut tracker: ResMut<SpreadingTracker>,
     comm: Res<CommResource>,
 ) {
+    // Serial only (the bench runs on one rank): positions of all particles.
+    let nlocal = atoms.nlocal() as usize;
+    let mut xs: Vec<f64> = (0..nlocal).map(|i| atoms.pos[i][0] as f64).collect();
+    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    if !xs.is_empty() {
+        let q = tracker.cfg.toe_quantile.clamp(0.0, 1.0);
+        let k = ((q * (xs.len() - 1) as f64).round() as usize).min(xs.len() - 1);
+        tracker.toe_x = xs[k];
+    }
+    if tracker.cfg.roi_after_toe && tracker.toe_x.is_finite() {
+        let toe_x = tracker.toe_x;
+        let cfg = &mut tracker.cfg;
+        let l_meas = cfg.meas_x_high - cfg.meas_x_low;
+        let post = cfg.blade_end_x - cfg.meas_x_high;
+        let mut lo = cfg.meas_x_low.max(toe_x + cfg.toe_margin);
+        let mut clamped = false;
+        if lo + l_meas + post > cfg.x_limit {
+            lo = cfg.x_limit - post - l_meas;
+            clamped = true;
+        }
+        cfg.meas_x_low = lo;
+        cfg.meas_x_high = lo + l_meas;
+        cfg.blade_end_x = lo + l_meas + post;
+        tracker.roi_clamped = clamped;
+    }
+    let (lo, hi) = (tracker.cfg.meas_x_low, tracker.cfg.meas_x_high);
+    tracker.n_in_roi_at_start = xs.iter().filter(|&&x| x >= lo && x < hi).count();
+    if comm.rank() == 0 {
+        println!(
+            "[chen2019] blade start: toe(q={:.2})={:.3} mm, ROI=[{:.3},{:.3}] mm, blade_end={:.3} mm, n_in_roi={}, clamped={}",
+            tracker.cfg.toe_quantile,
+            tracker.toe_x * 1e3,
+            lo * 1e3,
+            hi * 1e3,
+            tracker.cfg.blade_end_x * 1e3,
+            tracker.n_in_roi_at_start,
+            tracker.roi_clamped,
+        );
+    }
+
     walls.deactivate_by_name(PILE_FRONT);
     walls.deactivate_by_name(PILE_BACK);
 
@@ -698,7 +763,7 @@ fn finalize_relaxing(
         .unwrap_or_else(|e| panic!("Cannot create {}: {}", summary_path, e));
     writeln!(
         f,
-        "{{\n  \"layer_gap_um\": {:.3},\n  \"blade_speed_mm_s\": {:.3},\n  \"packing_density_pct\": {:.4},\n  \"packing_density_clipped_pct\": {:.4},\n  \"enclosure_mean_pct\": {:.4},\n  \"enclosure_std_pct\": {:.4},\n  \"enclosure_cv\": {:.6},\n  \"enclosure_min_pct\": {:.4},\n  \"enclosure_max_pct\": {:.4},\n  \"surface_z_mean_um\": {:.4},\n  \"surface_rq_um\": {:.4},\n  \"void_area_fraction\": {:.6},\n  \"nmfr_mean\": {:.6},\n  \"nmfr_cv\": {:.6},\n  \"n_particles_total\": {},\n  \"n_particles_roi\": {},\n  \"n_pile_remaining\": {},\n  \"ke_roi_j\": {:.6e},\n  \"max_overlap_ratio\": {:.6}\n}}",
+        "{{\n  \"layer_gap_um\": {:.3},\n  \"blade_speed_mm_s\": {:.3},\n  \"packing_density_pct\": {:.4},\n  \"packing_density_clipped_pct\": {:.4},\n  \"enclosure_mean_pct\": {:.4},\n  \"enclosure_std_pct\": {:.4},\n  \"enclosure_cv\": {:.6},\n  \"enclosure_min_pct\": {:.4},\n  \"enclosure_max_pct\": {:.4},\n  \"surface_z_mean_um\": {:.4},\n  \"surface_rq_um\": {:.4},\n  \"void_area_fraction\": {:.6},\n  \"nmfr_mean\": {:.6},\n  \"nmfr_cv\": {:.6},\n  \"n_particles_total\": {},\n  \"n_particles_roi\": {},\n  \"n_pile_remaining\": {},\n  \"ke_roi_j\": {:.6e},\n  \"max_overlap_ratio\": {:.6},\n  \"toe_x_mm\": {:.6},\n  \"roi_x_low_mm\": {:.6},\n  \"roi_x_high_mm\": {:.6},\n  \"n_in_roi_at_blade_start\": {},\n  \"roi_clamped\": {}\n}}",
         h * 1e6,
         cfg.blade_speed * 1e3,
         rho_w * 100.0,
@@ -718,6 +783,11 @@ fn finalize_relaxing(
         n_pile_remaining,
         ke_roi,
         tracker.max_overlap_ratio,
+        if tracker.toe_x.is_finite() { tracker.toe_x * 1e3 } else { -1.0 },
+        cfg.meas_x_low * 1e3,
+        cfg.meas_x_high * 1e3,
+        tracker.n_in_roi_at_start,
+        tracker.roi_clamped,
     )
     .unwrap();
 

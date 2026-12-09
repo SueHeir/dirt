@@ -55,6 +55,11 @@ GAMMA_JKR = 9.7e-5      # J/m^2 (0.097 mJ/m^2)
 GRAVITY = 9.8           # m/s^2
 V_REF = 0.1             # m/s (100 mm/s)
 
+# Setup v2 geometry knobs (not physics): conservative heap angle used only to
+# size the domain, and the particle-x quantile main.rs takes as the heap toe.
+TOE_ANGLE_DEG = 12.0
+TOE_QUANTILE = 0.99
+
 # ---------------------------------------------------------------------------
 # Digitised PSD histograms from Fig. 2a & 2b (diameter_um, vol_frac)
 # ---------------------------------------------------------------------------
@@ -213,7 +218,6 @@ def build_case_spec(
     meas_x_low = x_pile_hi + max(4.0 * d_max, 250.0e-6)
     meas_x_high = meas_x_low + l_meas
     blade_end_x = meas_x_high + blade_t + max(3.0 * d_max, 200.0e-6)
-    x_domain_hi = blade_end_x + pile_len + 0.50e-3
     x_domain_lo = x_blade_start - blade_t - 0.30e-3
 
     # Size initial pile so it holds ~2.4x the maximum bed solid volume over
@@ -223,6 +227,22 @@ def build_case_spec(
     n_particles = int(math.ceil(2.3 * target_bed_solid / v_p))
     n_particles = max(n_particles, 1600)
     n_particles = min(n_particles, 7500)
+
+    # Setup v2 (see README "Setup history"): there is no front gate. The pile
+    # falls and slumps to rest during the settling stage, so the blade meets a
+    # resting heap instead of a column that is still collapsing. main.rs moves
+    # the ROI (and the blade end with it) to just past the heap toe at blade
+    # start. The domain and spreading time are sized for a conservative toe:
+    # a one-sided heap of cross-section A = V_solid / (0.58 W) leaning on the
+    # back gate at TOE_ANGLE_DEG, shallower than the 17.7-21 deg repose angles
+    # DIRT gives for similar unrolled 316L spheres (bench_lpbf_recoating).
+    toe_margin = max(4.0 * d_max, 250.0e-6)
+    solid_vol_pile = n_particles * v_p
+    a_heap = solid_vol_pile / (0.58 * w)
+    l_toe = math.sqrt(2.0 * a_heap / math.tan(math.radians(TOE_ANGLE_DEG)))
+    x_toe_est = x_pile_lo + l_toe
+    x_limit = max(blade_end_x, x_toe_est + toe_margin + (blade_end_x - meas_x_low))
+    x_domain_hi = x_limit + pile_len + 0.50e-3
 
     # Insertion block height: loose packing ~0.22 during random non-overlapping insert
     solid_vol = n_particles * v_p
@@ -237,10 +257,13 @@ def build_case_spec(
     # Settling time: free fall from z_insert_hi/2 + settle damping
     t_settle = math.sqrt(2.0 * z_insert_hi / GRAVITY) * 1.15
     t_settle = max(t_settle, 0.008)
+    # plus the slump: twice the free-fall time of the settled pile height, >= 25 ms
+    h_pile = solid_vol_pile / (0.58 * pile_len * w)
+    t_settle += max(2.0 * math.sqrt(2.0 * h_pile / GRAVITY), 0.025)
     steps_settle = int(math.ceil(t_settle / dt))
 
     # Spreading time: exact travel + 5% margin
-    t_spread = ((blade_end_x - x_blade_start) / v) * 1.05
+    t_spread = ((x_limit - x_blade_start) / v) * 1.05
     steps_spread = int(math.ceil(t_spread / dt))
 
     # Relaxing time: 1.0 ms
@@ -272,6 +295,8 @@ def build_case_spec(
         "meas_x_low": meas_x_low,
         "meas_x_high": meas_x_high,
         "blade_end_x": blade_end_x,
+        "x_limit": x_limit,
+        "toe_margin": toe_margin,
         "n_particles": n_particles,
         "dt": dt,
         "steps_settle": steps_settle,
@@ -398,12 +423,6 @@ normal_x = 1.0
 material = "steel316l"
 
 [[wall]]
-name = "pile_front"
-point_x = {spec['x_pile_hi']:.6e}
-normal_x = -1.0
-material = "steel316l"
-
-[[wall]]
 name = "blade_front"
 point_x = {x_bs:.6e}
 normal_x = 1.0
@@ -449,6 +468,10 @@ surface_grid_dx = {max(spec['d_mean_um'] * 1e-6, 20.0e-6):.6e}
 sample_interval = {sample_int}
 relax_write_interval = {spec['steps_relax']}
 max_radius = {r_max:.6e}
+roi_after_toe = true
+toe_quantile = {TOE_QUANTILE}
+toe_margin = {spec['toe_margin']:.6e}
+x_limit = {spec['x_limit']:.6e}
 
 [output]
 dir = "{rel_out}"

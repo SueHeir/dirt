@@ -6,7 +6,7 @@ processors_z = 1
 
 [domain]
 x_low = -3.000000e-04
-x_high = 6.290000e-03
+x_high = 8.809183e-03
 y_low = 0.0
 y_high = 8.000000e-04
 z_low = 0.0
@@ -54,12 +54,6 @@ normal_x = 1.0
 material = "steel316l"
 
 [[wall]]
-name = "pile_front"
-point_x = 1.400000e-03
-normal_x = -1.0
-material = "steel316l"
-
-[[wall]]
 name = "blade_front"
 point_x = 3.600000e-04
 normal_x = 1.0
@@ -102,23 +96,27 @@ meas_x_high = 4.160000e-03
 n_enclosures = 10
 bulk_density = 7800.0
 surface_grid_dx = 9.000000e-05
-sample_interval = 1550
+sample_interval = 2432
 relax_write_interval = 8334
 max_radius = 4.500000e-05
+roi_after_toe = true
+toe_quantile = 0.99
+toe_margin = 3.600000e-04
+x_limit = 7.309183e-03
 
 [output]
 dir = "examples/bench_chen2019_lpbf_powder_spreading/cases/mono_coh_d90_h150/out"
 
 [[run]]
 name = "settling"
-steps = 273709
-thermo = 136854
+steps = 546867
+thermo = 273433
 dt = 1.200000e-07
 
 [[run]]
 name = "spreading"
-steps = 387625
-thermo = 96906
+steps = 608054
+thermo = 152013
 dt = 1.200000e-07
 
 [[run]]
