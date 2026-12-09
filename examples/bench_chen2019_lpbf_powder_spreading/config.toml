@@ -1,0 +1,137 @@
+# bench_chen2019_lpbf_powder_spreading — default case (Group I Sa-2, H = 140 um, V = 100 mm/s)
+# Replicating Chen et al. (2019), Acta Materialia 179:158-171.
+#
+# Full parameter sweeps (Groups I & II alloy PSDs, mono-size cohesion inflection,
+# non-cohesive control, and recoater speed sweep) are driven by sweep.py.
+
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = -0.0005
+x_high = 0.0065
+y_low = 0.0
+y_high = 0.0008
+z_low = 0.0
+z_high = 0.0040
+boundary_x = "fixed"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+skin_fraction = 1.2
+bin_size = 0.00018
+
+[gravity]
+gz = -9.8
+
+[dem]
+contact_model = "hertz"
+adhesion_model = "jkr_full"
+
+[[dem.materials]]
+name = "steel316l"
+youngs_mod = 2.2e9
+poisson_ratio = 0.3
+restitution = 0.9
+friction = 0.62
+surface_energy = 9.7e-5
+
+# Exact Fig. 2a Sa-2 discrete PSD (number-weighted from volume histogram, d = 60.8..81.9 um)
+[[particles.insert]]
+material = "steel316l"
+count = 3600
+density = 7800.0
+radius = { distribution = "discrete", values = [30.4e-6, 31.15e-6, 31.95e-6, 32.65e-6, 33.6e-6, 34.75e-6, 35.5e-6, 36.4e-6, 37.3e-6, 38.3e-6, 39.5e-6, 40.95e-6], weights = [0.0085, 0.0485, 0.0724, 0.1059, 0.1496, 0.1652, 0.1456, 0.1165, 0.0884, 0.0566, 0.0329, 0.0099] }
+region = { type = "block", min = [0.00045, 0.0, 0.00005], max = [0.00145, 0.0008, 0.0026] }
+
+# Baseplate (z = 0)
+[[wall]]
+name = "baseplate"
+point_z = 0.0
+normal_z = 1.0
+material = "steel316l"
+
+# Temporary pile containment walls during settling
+[[wall]]
+name = "pile_back"
+point_x = 0.00040
+normal_x = 1.0
+material = "steel316l"
+
+[[wall]]
+name = "pile_front"
+point_x = 0.00150
+normal_x = -1.0
+material = "steel316l"
+
+# Rectangular scraping blade (activated on entering spreading stage)
+[[wall]]
+name = "blade_front"
+point_x = 0.00035
+normal_x = 1.0
+material = "steel316l"
+bound_x_low = 0.00015
+bound_x_high = 0.00045
+bound_z_low = 0.00014
+bound_z_high = 0.0040
+
+[[wall]]
+name = "blade_bottom"
+point_z = 0.00014
+normal_z = -1.0
+material = "steel316l"
+bound_x_low = -0.00005
+bound_x_high = 0.00035
+bound_z_low = 0.0
+bound_z_high = 0.00034
+
+[[wall]]
+name = "blade_back"
+point_x = -0.00005
+normal_x = -1.0
+material = "steel316l"
+bound_x_low = -0.00015
+bound_x_high = 0.00015
+bound_z_low = 0.00014
+bound_z_high = 0.0040
+
+[chen2019_spreading]
+layer_gap = 140.0e-6
+blade_speed = 0.1
+blade_thickness = 400.0e-6
+blade_start_x = 0.00035
+blade_end_x = 0.00480
+blade_top_z = 0.0040
+domain_width = 0.0008
+meas_x_low = 0.00180
+meas_x_high = 0.00420
+n_enclosures = 10
+bulk_density = 7800.0
+surface_grid_dx = 70.0e-6
+sample_interval = 2000
+relax_write_interval = 10000
+max_radius = 45.0e-6
+
+[output]
+dir = "examples/bench_chen2019_lpbf_powder_spreading/out_default"
+
+[[run]]
+name = "settling"
+steps = 120000
+thermo = 40000
+dt = 7.0e-8
+
+[[run]]
+name = "spreading"
+steps = 650000
+thermo = 100000
+dt = 7.0e-8
+
+[[run]]
+name = "relaxing"
+steps = 10000
+thermo = 10000
+dt = 7.0e-8
