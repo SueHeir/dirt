@@ -428,7 +428,7 @@ TRI_SIGMA3 = P_TYP     # ASSUMPTION: calibrate at the blade test's typical press
 TRI_PHI_REF = 18.3     # Sec 2.4.1: measured phi for steel balls
 TRI_PHI_BAND = 3.0
 # Eq. (22): I = 3/2 hdot/h0 d sqrt(rho_g/sigma3) < 1e-2  ->  hdot < ~0.04 m/s.
-TRI_AXIAL_SPEED = 0.02
+TRI_AXIAL_SPEED = 0.005
 
 
 def stage_triaxial(args):
@@ -455,7 +455,7 @@ def stage_triaxial(args):
                                ("z_lo", "z", 0.0, 1), ("z_hi", "z", L, -1)):
         f0 = TRI_SIGMA3 * L * L
         servo = "" if name == "z_lo" else (
-            f"servo = {{ target_force = {f0:.6e}, max_velocity = 0.05, gain = 5.0e-3 }}\n")
+            f"servo = {{ target_force = {f0:.6e}, max_velocity = 0.05, gain = 1.0e-2 }}\n")
         walls += f"""
 [[wall]]
 name = "{name}"
