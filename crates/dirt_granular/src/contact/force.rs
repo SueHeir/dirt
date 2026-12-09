@@ -212,6 +212,7 @@ pub fn contact_force_core_views(
         let surface_energy = material_table.surface_energy_ij[mat_i][mat_j];
 
         let use_dmt = material_table.adhesion_model == "dmt";
+        let use_jkr_full = material_table.adhesion_model == "jkr_full";
 
         // JKR: compute pull-off distance for extended interaction range
         // DMT: no extended range (particles separate at delta = 0)
@@ -235,7 +236,9 @@ pub fn contact_force_core_views(
                 0.0
             };
         // JKR pull-off distance: particles interact beyond geometric contact
-        let delta_pulloff = if surface_energy > 0.0 && !use_dmt {
+        let delta_pulloff = if surface_energy > 0.0 && use_jkr_full {
+            -jkr_snapoff_overlap(r_eff, e_eff, surface_energy)
+        } else if surface_energy > 0.0 && !use_dmt {
             let gamma = surface_energy;
             (std::f64::consts::PI * std::f64::consts::PI * gamma * gamma * r_eff
                 / (4.0 * e_eff * e_eff))
@@ -326,7 +329,11 @@ pub fn contact_force_core_views(
 
         // JKR adhesion-only regime: gap exists but within pull-off distance
         // DMT has no adhesion-only regime (no force beyond contact)
-        let jkr_adhesion_only = surface_energy > 0.0 && !use_dmt && delta <= 0.0;
+        // Full JKR (`jkr_full`) handles its own hysteretic neck + finite contact
+        // radius `a(delta)` below, so it does not use the simplified constant-force
+        // gap branch.
+        let jkr_adhesion_only =
+            surface_energy > 0.0 && !use_dmt && !use_jkr_full && delta <= 0.0;
         let f_liquid_bridge = if liquid_range > 0.0 {
             willett2000_liquid_bridge_force(
                 separation,
@@ -339,7 +346,7 @@ pub fn contact_force_core_views(
         } else {
             0.0
         };
-        let bridge_only = delta <= 0.0 && !jkr_adhesion_only && f_liquid_bridge > 0.0;
+        let mut bridge_only = delta <= 0.0 && !jkr_adhesion_only && f_liquid_bridge > 0.0;
 
         // Hertz stiffness parameters (only meaningful when δ > 0)
         // S_n = 2 E* √(R* δ)  — normal stiffness parameter (used in damping)
@@ -399,6 +406,9 @@ pub fn contact_force_core_views(
         // ── Normal force ─────────────────────────────────────────────────
         // F_n > 0 → repulsive (along contact normal from i to j)
         // F_n < 0 → attractive (adhesion/cohesion pulls particles together)
+        let jkr_neck_active = entry_idx.is_some() && stored[7] > 0.0;
+        let mut contact_radius = contact_radius;
+        let mut k_n = k_n;
         let (mut f_n_mag, k_t) = if use_mdr {
             let (f, _k_mdr, kt_mdr) = mdr_normal_force(
                 delta.max(0.0),
@@ -419,6 +429,36 @@ pub fn contact_force_core_views(
             let f_dmt = 2.0 * std::f64::consts::PI * surface_energy * r_eff;
             let f_diss_n = 2.0 * beta * SQRT_5_6 * (s_n * m_r).sqrt() * v_n;
             (k_n * delta - f_diss_n - f_dmt, k_t)
+        } else if surface_energy > 0.0 && use_jkr_full {
+            // Full hysteretic JKR (Johnson-Kendall-Roberts 1971):
+            // - Contact initiates only at geometric touch (delta >= 0).
+            // - Once formed, the adhesive neck persists into negative overlap
+            //   down to delta_s = -3 * a_s^2 / R*, where it snaps off.
+            // - Contact radius a(delta) solves delta = a^2/R* - sqrt(2*pi*w*a/E*),
+            //   giving F_jkr = 4*E*a^3/(3*R*) - sqrt(8*pi*w*E*a^3), S_n = 2*E*a,
+            //   and k_t = 8*G*a.
+            if delta < 0.0 && !jkr_neck_active {
+                if !bridge_only {
+                    continue;
+                }
+                (0.0, 0.0)
+            } else if let Some((f_jkr, a_jkr)) =
+                jkr_normal_force(delta, r_eff, e_eff, surface_energy)
+            {
+                bridge_only = false;
+                contact_radius = a_jkr;
+                let s_n_jkr = 2.0 * e_eff * a_jkr;
+                k_n = (4.0 / 3.0) * e_eff * a_jkr;
+                let k_t_jkr = 8.0 * g_eff * a_jkr;
+                let f_diss_n = 2.0 * beta * SQRT_5_6 * (s_n_jkr * m_r).sqrt() * v_n;
+                (f_jkr - f_diss_n, k_t_jkr)
+            } else {
+                // Neck snapped off (delta < delta_s)
+                if !bridge_only {
+                    continue;
+                }
+                (0.0, 0.0)
+            }
         } else if surface_energy > 0.0 {
             // JKR: adhesion force F_adh = 3/2 π γ R* (simplified explicit model)
             let f_adhesion = 1.5 * std::f64::consts::PI * surface_energy * r_eff;
@@ -621,8 +661,52 @@ pub fn contact_force_core_views(
 
         if mu_r > 0.0 {
             let roll_mag = (roll_x * roll_x + roll_y * roll_y + roll_z * roll_z).sqrt();
-            let sds_rolling = material_table.rolling_model == "sds";
-            if sds_rolling {
+            let rolling_model = material_table.rolling_model.as_str();
+            if rolling_model == "type_c" {
+                // Ai et al. (2011) Type-C elastic-plastic spring-dashpot (EPSD) model.
+                let k_roll_override = material_table.rolling_stiffness_ij[mat_i][mat_j];
+                let eta_r = material_table.rolling_damping_ij[mat_i][mat_j];
+                let inv_ir_i = if dem.inv_inertia[i] > 0.0 {
+                    1.0 / (1.4 * (atoms.mass[i] as f64) * r1 * r1)
+                } else {
+                    0.0
+                };
+                let inv_ir_j = if dem.inv_inertia[j] > 0.0 {
+                    1.0 / (1.4 * (atoms.mass[j] as f64) * r2 * r2)
+                } else {
+                    0.0
+                };
+                let i_r = if inv_ir_i + inv_ir_j > 0.0 {
+                    1.0 / (inv_ir_i + inv_ir_j)
+                } else {
+                    0.0
+                };
+                let (tr, mk) = type_c_rolling_torque(
+                    [roll_disp_x, roll_disp_y, roll_disp_z],
+                    [nx, ny, nz],
+                    [roll_x, roll_y, roll_z],
+                    dt,
+                    mu_r,
+                    r_eff,
+                    f_n_mag.abs(),
+                    k_n,
+                    k_roll_override,
+                    eta_r,
+                    i_r,
+                );
+                roll_disp_x = mk[0];
+                roll_disp_y = mk[1];
+                roll_disp_z = mk[2];
+
+                dem.torque[i][0] += tr[0];
+                dem.torque[i][1] += tr[1];
+                dem.torque[i][2] += tr[2];
+                if newton {
+                    dem.torque[j][0] -= tr[0];
+                    dem.torque[j][1] -= tr[1];
+                    dem.torque[j][2] -= tr[2];
+                }
+            } else if rolling_model == "sds" {
                 // SDS rolling: spring-dashpot-slider model
                 let k_roll = material_table.rolling_stiffness_ij[mat_i][mat_j];
                 let gamma_roll = material_table.rolling_damping_ij[mat_i][mat_j];
@@ -1160,8 +1244,51 @@ pub fn hooke_contact_force(
             // Rolling resistance
             if mu_r > 0.0 {
                 let roll_mag = (roll_x * roll_x + roll_y * roll_y + roll_z * roll_z).sqrt();
-                let sds_rolling = material_table.rolling_model == "sds";
-                if sds_rolling {
+                let rolling_model = material_table.rolling_model.as_str();
+                if rolling_model == "type_c" {
+                    let k_roll_override = material_table.rolling_stiffness_ij[mat_i][mat_j];
+                    let eta_r = material_table.rolling_damping_ij[mat_i][mat_j];
+                    let inv_ir_i = if dem.inv_inertia[i] > 0.0 {
+                        1.0 / (1.4 * (atoms.mass[i] as f64) * r1 * r1)
+                    } else {
+                        0.0
+                    };
+                    let inv_ir_j = if dem.inv_inertia[j] > 0.0 {
+                        1.0 / (1.4 * (atoms.mass[j] as f64) * r2 * r2)
+                    } else {
+                        0.0
+                    };
+                    let i_r = if inv_ir_i + inv_ir_j > 0.0 {
+                        1.0 / (inv_ir_i + inv_ir_j)
+                    } else {
+                        0.0
+                    };
+                    let (tr, mk) = type_c_rolling_torque(
+                        [roll_disp_x, roll_disp_y, roll_disp_z],
+                        [nx, ny, nz],
+                        [roll_x, roll_y, roll_z],
+                        dt,
+                        mu_r,
+                        r_eff,
+                        f_n_mag.abs(),
+                        kn,
+                        k_roll_override,
+                        eta_r,
+                        i_r,
+                    );
+                    roll_disp_x = mk[0];
+                    roll_disp_y = mk[1];
+                    roll_disp_z = mk[2];
+
+                    dem.torque[i][0] += tr[0];
+                    dem.torque[i][1] += tr[1];
+                    dem.torque[i][2] += tr[2];
+                    if newton {
+                        dem.torque[j][0] -= tr[0];
+                        dem.torque[j][1] -= tr[1];
+                        dem.torque[j][2] -= tr[2];
+                    }
+                } else if rolling_model == "sds" {
                     let k_roll = material_table.rolling_stiffness_ij[mat_i][mat_j];
                     let gamma_roll = material_table.rolling_damping_ij[mat_i][mat_j];
 

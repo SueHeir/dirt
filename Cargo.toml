@@ -244,6 +244,10 @@ path = "examples/bench_liquid_bridge_cohesion/main.rs"
 name = "bench_curtis_wet_fiber_breakage"
 path = "examples/bench_curtis_wet_fiber_breakage/main.rs"
 
+[[example]]
+name = "bench_mankoc_silo"
+path = "examples/bench_mankoc_silo/main.rs"
+
 [profile.release]
 opt-level = 3
 lto = "fat"

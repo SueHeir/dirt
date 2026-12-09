@@ -1020,6 +1020,66 @@ Current result: PASS; maximum relative error `3.724e-13`.
 (Contact heat conduction was removed from the codebase, so it is no longer a gap; it
 will need a benchmark when re-added.)
 
+## `bench_mankoc_silo` — Mankoc et al. (2007) flat-bottom silo discharge (R = 1.5..100)
+
+Replicates **Mankoc, Janda, Arévalo, Pastor, Zuriguel, Garcimartín & Maza (2007)**,
+*"The flow rate of granular materials through an orifice"*, *Granular Matter*
+**9**(6):407–414 (`arXiv:0707.4550`), in a 2D monolayer flat-bottom silo built with
+rough fixed-grain bottom walls (Section II.C), silo width `L = max(2.5 D0, D0 + 30 dp, 50 dp)`,
+recirculation for `R <= 25`, and arch-zone unjamming pulses for `R < 5`. The contact
+model exercises Hertz-Mindlin (`E = 5e7 Pa`, `ν = 0.3`, `e = 0.5`, `μ = 0.5`) with
+**Ai et al. (2011) Type-C rolling resistance** (`rolling_model = "type_c"`,
+`μ_r = 0.02`, `η_r = 0.3`). The full 13-point sweep spans `R = D0 / dp ∈ {1.5, 2.0,
+2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 25.0, 50.0, 100.0}` (up to `59,370` grains
+and `28,077` discharged beads at `R = 100`, run on `elizabeth-hpc`, `x86_64`).
+
+| Metric | Measured (DIRT) | Reference / Gate | Verdict |
+|---|---|---|---|
+| Orifice ratio span `R = D0/dp` | 1.5 .. 100.0 (13 cases; 11 resolved flow `R = 2.5..100`, 2 jam-dominated `R = 1.5, 2.0`) | 1.5 .. 100 (Mankoc et al. 2007) | PASS |
+| Jamming onset `R_c` | `R ≤ 4.0` jams (23, 19, 4, 1, 2 jams); `R ≥ 5.0` continuous (0 jams) | `R_c ≈ 5` (Mankoc Sec. II.A) | PASS |
+| Monotonicity (`R ≥ 2.5`) | strictly increasing `W_b^* = 2.315 .. 1277.17` | strictly increasing | PASS |
+| Asymptotic Beverloo exponent (`R ≥ 10`) | `n = 1.5458`, `R² = 0.999915` | `1.50 ± 0.15`, `R² ≥ 0.99` | PASS |
+| Mankoc Eq. (3) prefactor `C'_*` (`R ≥ 50` asymptote) | `1.2868` (`18.01%` rel. diff.) | `1.0904` (Mankoc Fig. 7 2D), `≤ 30%` | PASS |
+| Mankoc Eq. (3) decay constant `b` | `0.4573` (`> 0`) | `0.23` (Mankoc Fig. 7 2D), `b > 0` | PASS |
+| Mankoc Eq. (3) log-RMS (`R = 2.5..100`) | `0.1137` | `≤ 0.15` and `<` asymp. Beverloo `k=1` (`0.1417`) | PASS |
+| Global Beverloo fits (diagnostic) | `k = 1`: `C_* = 1.1534` (RMS `0.0901`); free `k = 1.105`: `C_* = 1.1935` (RMS `0.0839`) | systematic large-`R` residual tilt | — |
+
+![Mankoc flow rate across R=1.5..100](bench_mankoc_silo/plots/mankoc_flow_rate.png)
+
+*Dimensionless discharge rate `W_b^* = W_b / √(g/dp)` vs `R = D0/dp` across two full
+decades (`R = 1.5..100`), overlaying Mankoc et al. (2007) Fig. 7 2D reference,
+DIRT Mankoc Eq. (3) fit, and Beverloo `k = 1`. Open red circles mark the two
+jam-dominated cases (`R = 1.5, 2.0`, `N < 15`), excluded from the curve fit.*
+
+![Mankoc finite-orifice correction and residuals](bench_mankoc_silo/plots/mankoc_delta_and_residuals.png)
+
+*Left: finite-orifice correction `Δ(R) = W_b^* / [C'_* (R - 1)^(3/2)]` rising from
+`~0.76` at `R = 3` to `1.00` at `R = 50, 100`. Right: log-residuals showing the
+systematic Beverloo `k = 1` tilt vs the flattened Mankoc Eq. (3) large-`R` asymptote.*
+
+![Mankoc cumulative discharge curves](bench_mankoc_silo/plots/discharge_curves.png)
+
+*Cumulative discharged bead count `N(t)` vs active flowing time for representative
+orifice ratios (`R = 2.5` through `R = 100`).*
+
+**Honest read:** **PASS (7/7 gates)** for reproducing Mankoc et al.'s (2007) 2D
+flat-bottom silo discharge scaling across `R = 1.5..100`, the `3/2` asymptotic
+Beverloo exponent (`1.5458`, `R² = 0.999915`), the `R_c ≈ 5` jamming transition, and
+the `Δ(R) < 1` small-orifice deficit saturating to `1` at `R = 50, 100`. Weaknesses:
+(1) at `R = 1.5` and `R = 2.0`, single 1.0–1.2 s runs are jam-dominated (`N = 3, 2`
+beads across 23 and 19 unjamming pulses), so statistically converged avalanche rates
+there would require an ensemble of 50+ avalanches; (2) the 4 unjamming pulses at
+`R = 2.5` slightly elevate its avalanche rate above the `R = 3..10` trend, pulling the
+fitted `b = 0.457` above Mankoc's steel-bead `0.23`; (3) the `18.01%` higher
+asymptotic prefactor (`1.287` vs `1.090`) reflects softened Hertz spheres vs stainless
+steel beads between glass panes; and (4) this is the 2D monolayer (`3/2` exponent),
+not a 3D circular-orifice (`5/2`) silo. Companion unit-level analytical verification
+for the two new `dirt_granular` contact laws added alongside this benchmark — full
+hysteretic JKR normal contact (`adhesion_model = "jkr_full"`, all 5 analytical
+landmarks + snap-off hysteresis to `< 1e-12`) and Ai et al. (2011) Type-C rolling
+resistance (`rolling_model = "type_c"`, elastic stiffness/damping + plastic `f = 0`
+cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass).
+
 ## Summary table
 
 | Example | Reference | Tier | Status / main gap |
@@ -1047,6 +1107,7 @@ will need a benchmark when re-added.)
 | lebc_shear | Lun / extended kinetic theory + LAMMPS / Fortran / LIGGGHTS | kinetic theory + cross-code | PASS for frictionless stress comparison; μ(I), Φ(I), and Walton dashboards omitted |
 | hopper_beverloo | Beverloo (empirical) + Choi/Kudrolli/Bazant quasi-2D experiment | empirical correlation / published slot exponent | PASS; exponent 1.53 vs 1.5 and published 1.48; prefactor untested |
 | plate_sinkage | Bekker form only | empirical / qualitative | DIAGNOSTIC; shallow trend plausible, deep-sinkage departure unresolved; no soil-specific parameter claim |
+| mankoc_silo | Mankoc et al. (2007) Granular Matter 9(6):407-414 (`arXiv:0707.4550`) 2D flat-bottom silo | empirical / paper benchmark | PASS (7/7 gates) across `R = 1.5..100`; `n = 1.5458` (`R² = 0.999915`), `C'_* = 1.2868` vs `1.0904` (18.01%), `b = 0.457`, Mankoc log-RMS `0.1137 < 0.1417` asymp. Beverloo `k=1`, `R_c ≈ 5` jamming onset; `R = 1.5, 2.0` jam-dominated (`N < 15`) |
 
 ## What is not validated
 

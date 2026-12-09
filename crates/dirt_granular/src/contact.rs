@@ -25,17 +25,22 @@ mod force;
 mod mdr;
 mod normal;
 mod plugin;
+mod rolling;
 mod shared;
 
 use mdr::mdr_normal_force;
 use normal::{mdr_nonadhesive_force, mdr_round_up_negative_epsilon};
 use shared::{is_mindlin_force_history, is_mindlin_rescale, zero_contact_history};
 
-pub use adhesion::willett2000_liquid_bridge_force;
+pub use adhesion::{
+    jkr_contact_radius, jkr_normal_force, jkr_pulloff_force, jkr_snapoff_overlap,
+    jkr_snapoff_radius, willett2000_liquid_bridge_force,
+};
 pub use force::{
     contact_force_core, hertz_mindlin_contact_force, hooke_contact_force, overlapped_contact_force,
 };
 pub use plugin::HertzMindlinContactPlugin;
+pub use rolling::type_c_rolling_torque;
 pub use shared::ForcePass;
 
 #[cfg(test)]
