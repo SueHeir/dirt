@@ -1,0 +1,50 @@
+{
+  "n_cases_completed": 22,
+  "n_gates_passed": 0,
+  "n_gates_total": 7,
+  "overall": "FAIL",
+  "gates": [
+    {
+      "name": "Group I packing density MAE vs Chen Fig. 6a",
+      "verdict": "FAIL",
+      "measured": "MAE vs DEM = 20.74 pp, vs Exp = 21.52 pp",
+      "criterion": "MAE <= 6.0 percentage points (pp)"
+    },
+    {
+      "name": "Group I layer-gap monotonicity (rho_w increases with H)",
+      "verdict": "FAIL",
+      "measured": "non-monotonic",
+      "criterion": "strictly increasing for Sa-1, Sa-2, Sa-3"
+    },
+    {
+      "name": "Group I wall-effect size ordering (Sa-1 > Sa-2 > Sa-3)",
+      "verdict": "FAIL",
+      "measured": "violated",
+      "criterion": "Sa-1 > Sa-2 > Sa-3 at H=100, 140, 180 um"
+    },
+    {
+      "name": "Excess-pile audit & axial uniformity (Fig. 5b)",
+      "verdict": "FAIL",
+      "measured": "pile_rem>0: 22/22, Group I mean CV=0.250",
+      "criterion": "all cases retain excess pile and mean CV <= 0.15"
+    },
+    {
+      "name": "Group II packing density MAE vs Chen Fig. 6b",
+      "verdict": "WITHHELD",
+      "measured": "missing cases: g2_sb1_h60, g2_sb1_h90, g2_sb1_h120, g2_sb2_h90, g2_sb2_h120",
+      "criterion": "requires all listed cases"
+    },
+    {
+      "name": "Cohesion-wall inflection peak near d* ~ 45 um (Fig. 11a)",
+      "verdict": "WITHHELD",
+      "measured": "missing cases: mono_coh_d20_h150, mono_coh_d30_h150",
+      "criterion": "requires all listed cases"
+    },
+    {
+      "name": "Non-cohesive control (gamma=0) monotonic & denser at d=30 um (Fig. 10c)",
+      "verdict": "WITHHELD",
+      "measured": "missing cases: mono_coh_d30_h150; dry d=30/50/80 alone: 21.5/16.8/10.1% (not scored)",
+      "criterion": "requires all listed cases"
+    }
+  ]
+}

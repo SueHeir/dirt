@@ -611,10 +611,12 @@ def evaluate_gates(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         )
 
     dry_cids = [f"mono_dry_d{d}_h150" for d in (30, 50, 80)]
-    if all(c in results for c in dry_cids):
+    # Both halves of this gate need data: a missing cohesive d=30 case must make the
+    # gate WITHHELD (below), not silently score as FAIL via a placeholder value.
+    if all(c in results for c in dry_cids) and "mono_coh_d30_h150" in results:
         dry_rhos = [results[c]["packing_density_pct"] for c in dry_cids]
         dry_mono = dry_rhos[0] > dry_rhos[1] > dry_rhos[2]
-        coh_d30 = results.get("mono_coh_d30_h150", {}).get("packing_density_pct", 100.0)
+        coh_d30 = results["mono_coh_d30_h150"]["packing_density_pct"]
         coh_drop = dry_rhos[0] > coh_d30
         add_gate(
             "Non-cohesive control (gamma=0) monotonic & denser at d=30 um (Fig. 10c)",
@@ -669,7 +671,11 @@ def evaluate_gates(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
     for name, cids in expected.items():
         if name not in present:
             missing = [c for c in cids if c not in results]
-            add_gate(name, None, f"missing cases: {', '.join(missing) if missing else 'insufficient'}",
+            extra = ""
+            if name.startswith("Non-cohesive") and all(c in results for c in dry_cids):
+                dr = [results[c]["packing_density_pct"] for c in dry_cids]
+                extra = f"; dry d=30/50/80 alone: {dr[0]:.1f}/{dr[1]:.1f}/{dr[2]:.1f}% (not scored)"
+            add_gate(name, None, f"missing cases: {', '.join(missing) if missing else 'insufficient'}{extra}",
                      "requires all listed cases", verdict="WITHHELD")
 
     scored = [g for g in gates if g["verdict"] in ("PASS", "FAIL", "WITHHELD")]
@@ -758,7 +764,7 @@ def generate_plots(results: dict[str, dict[str, Any]]) -> None:
         ax.set_xticks(x)
         ax.set_xticklabels(samples, fontsize=11)
         ax.set_ylabel("Relative Packing Density $\\rho_w$ (%)", fontsize=11)
-        ax.set_ylim(18, 56)
+        ax.set_ylim(0, 56)
         ax.set_title(title, fontsize=11.5, fontweight="bold")
         ax.grid(axis="y", alpha=0.3)
         ax.legend(fontsize=8, ncol=2, loc="upper right" if prefix == "g1" else "upper left")
@@ -809,7 +815,7 @@ def generate_plots(results: dict[str, dict[str, Any]]) -> None:
     ax.set_ylabel("Relative Packing Density $\\rho_w$ / $\\bar{Q}$ (%)", fontsize=11)
     ax.set_title("Competition Between JKR Cohesion and Wall Effect (H = 150 µm, V = 100 mm/s)", fontsize=11.5, fontweight="bold")
     ax.set_xlim(5, 98)
-    ax.set_ylim(10, 68)
+    ax.set_ylim(0, 68)
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8.5, loc="lower left")
     fig.tight_layout()
