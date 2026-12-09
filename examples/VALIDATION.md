@@ -1108,6 +1108,7 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 | hopper_beverloo | Beverloo (empirical) + Choi/Kudrolli/Bazant quasi-2D experiment | empirical correlation / published slot exponent | PASS; exponent 1.53 vs 1.5 and published 1.48; prefactor untested |
 | plate_sinkage | Bekker form only | empirical / qualitative | DIAGNOSTIC; shallow trend plausible, deep-sinkage departure unresolved; no soil-specific parameter claim |
 | mankoc_silo | Mankoc et al. (2007) Granular Matter 9(6):407-414 (`arXiv:0707.4550`) 2D flat-bottom silo | empirical / paper benchmark | PASS (7/7 gates) across `R = 1.5..100`; `n = 1.5458` (`R² = 0.999915`), `C'_* = 1.2868` vs `1.0904` (18.01%), `b = 0.457`, Mankoc log-RMS `0.1137 < 0.1417` asymp. Beverloo `k=1`, `R_c ≈ 5` jamming onset; `R = 1.5, 2.0` jam-dominated (`N < 15`) |
+| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.022%`, rotating drum clumps steady avalanching `Δθ = 0.315°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput on `elizabeth-hpc`: granular `0.63–0.68×` (3.75× at 8r), rigid drum `1.11×` (1r) to `0.73×` (8r), BPM `0.15×` (`tag_to_index` HashMap per-step bottleneck) |
 
 ## What is not validated
 
@@ -1132,3 +1133,60 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 - **Viscous drag and prescribed motion** in `dirt_fixes` have no current scientific
   benchmark. Other general examples such as `granular_basic` and `lj_argon` are
   outside this ledger.
+
+---
+
+## `bench_lammps_head_to_head` — Live LAMMPS `GRANULAR`/`RIGID`/`BPM` Parity & MPI Strong Scaling
+
+This benchmark runs DIRT directly head-to-head against the local LAMMPS binary
+(`/home/suehr/.local/bin/lmp`, **22 Jul 2025 - Update 4**, with `GRANULAR`,
+`RIGID`, and `BPM` packages) from **identical generated initial states** across
+three canonical multi-particle cases, gating both physics parity and
+atom-steps/sec + MPI strong scaling (1, 2, 4, 8 ranks, median of 3 repetitions
+on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
+
+1. **Hertzian granular pour/packing (`granular_pour`, `GRANULAR`):** 1,000
+   glass spheres (`R = 2 mm`, `E = 50 MPa`, `e = 0.5`, `μ = 0.3`) pouring under
+   gravity onto a frictional floor wall. **PASS**: settled mean height
+   `⟨z⟩_final` agrees to **0.022%** (`13.8560 mm` vs `13.8529 mm`), bulk
+   packing fraction `φ` agrees to **0.022%** (`0.5715` vs `0.5716`), and
+   full-trajectory `⟨z(t)⟩` RMSE is **0.040%** (gate `≤ 2%`). Scaling (16,000
+   atoms × 3,000 steps): DIRT `15.55 → 58.31 M atom-steps/s` (`3.75×` at 8
+   ranks, `0.63–0.68×` of LAMMPS `22.89 → 86.74 M`, `3.79×`).
+2. **Rotating drum with multi-sphere rigid clumps (`rotating_drum`, `RIGID` +
+   `GRANULAR`):** 300 touching 2-sphere rigid dimers (600 sub-spheres) in a
+   rotating drum (`R_drum = 50 mm`, `Ω = 3 rad/s`, `μ = 0.5`, run for `2.5 s`
+   / `250,000` steps through initial lift-up to `~47°` at `t ≈ 0.39 s` and six
+   periodic slumping/avalanching cycles between `~29°` and `~46°`). **PASS**:
+   over the post-avalanche steady window (`t ∈ [1.2, 2.5] s`), both codes
+   satisfy the plateau gate (`|dθ/dt| = 2.31°/s` DIRT, `1.87°/s` LAMMPS vs
+   gate `≤ 5.0°/s`, `< 1.4%` of `Ω = 171.9°/s`), steady-state bed COM lift
+   angle agrees to **0.315°** (`37.669°` vs `37.983°`, gate `≤ 3.0°`), and COM
+   radial offset agrees to **0.120% of `R_drum`** (`39.340 mm` vs `39.280 mm`,
+   gate `≤ 5%`). Scaling (8,000 atoms / 4,000 dimers × 3,000 steps,
+   1D axial decomposition): DIRT `8.61 → 32.12 M atom-steps/s` (`3.73×` at 8
+   ranks; **`1.11×` faster than LAMMPS on 1 rank**, `0.89–0.90×` on 2–4 ranks,
+   `0.73×` on 8 ranks).
+3. **Bonded-particle uniaxial tension/breakage (`bpm_tension`, `BPM`):**
+   21×6×6 3D bonded bar (756 atoms, 1,980 bonds, `bpm/spring smooth no` vs
+   `DemBondPlugin` `axial_strain` breakage). **PASS**: elastic slope agrees to
+   **`2.73e-10`** (`71868.986878 N` vs `71868.986859 N`, gate `≤ 0.5%`), peak
+   tensile force (`720.556326 N`) and failure strain (`0.0100`) match to all
+   printed digits (`0.0%`), and post-fracture broken bond count matches
+   **exactly** (`432` vs `432`). Scaling (11,520 atoms / 32,496 bonds × 4,000
+   steps): DIRT `2.79 → 7.15 M` (1→4 ranks, `2.56×`) dropping to `4.22 M` at 8
+   ranks (`0.08–0.15×` of LAMMPS `18.53 → 54.60 M`).
+
+![Case 1: Granular pour parity](bench_lammps_head_to_head/plots/case1_granular_pour.png)
+![Case 2: Rotating drum rigid clumps parity](bench_lammps_head_to_head/plots/case2_rotating_drum.png)
+![Case 3: BPM uniaxial tension parity](bench_lammps_head_to_head/plots/case3_bpm_tension.png)
+![MPI strong scaling head-to-head](bench_lammps_head_to_head/plots/mpi_strong_scaling.png)
+
+**Honest read:** cross-code agreement proves equation-level parity under shared
+models, not physical truth against experiment. Case 2 uses non-overlapping
+touching dimers (exact analytical parallel-axis inertia in both codes) and an
+example-local rotating cylinder wall (`dirt_wall::WallCylinder` does not yet
+support `omega`). Case 3 exposes a concrete performance gap (`0.15×` of LAMMPS)
+driven by `dirt_bond::bond_force` rebuilding a `HashMap<u32, usize>` every
+timestep and thin-subdomain halo bloat at 8 ranks. Full details and reproduction
+commands live in [`bench_lammps_head_to_head/README.md`](bench_lammps_head_to_head/README.md).

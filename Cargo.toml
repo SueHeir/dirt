@@ -320,3 +320,7 @@ path = "examples/bench_hooke_wall_rebound/main.rs"
 [[example]]
 name = "bench_mesh_wall_mpi"
 path = "examples/bench_mesh_wall_mpi/main.rs"
+
+[[example]]
+name = "bench_lammps_head_to_head"
+path = "examples/bench_lammps_head_to_head/main.rs"
