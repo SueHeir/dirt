@@ -521,7 +521,7 @@ fn blade_record(
     let interval = cfg.sample_interval.max(1);
     let rel_step = step - cfg.blade_start_step;
     let total_steps: usize = run_state.cycle_remaining.iter().map(|&r| r as usize).sum();
-    let is_final = step >= total_steps;
+    let is_final = step + 1 >= total_steps;
     if rel_step % interval != 0 && !is_final {
         return;
     }
@@ -670,7 +670,7 @@ fn triaxial_record(
     let interval = cfg.sample_interval.max(1);
     let rel_step = step - cfg.shear_start_step;
     let total_steps: usize = run_state.cycle_remaining.iter().map(|&r| r as usize).sum();
-    let is_final = step >= total_steps;
+    let is_final = step + 1 >= total_steps;
     if rel_step % interval != 0 && !is_final {
         return;
     }
@@ -756,7 +756,7 @@ fn export_settled_bed(
         return;
     }
     let total_steps: usize = run_state.cycle_remaining.iter().map(|&r| r as usize).sum();
-    if run_state.total_cycle < total_steps {
+    if run_state.total_cycle + 1 < total_steps {
         return;
     }
     state.exported = true;
