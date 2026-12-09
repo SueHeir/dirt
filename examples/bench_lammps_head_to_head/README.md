@@ -9,7 +9,7 @@ Both solvers start from the **exact same generated initial state** (positions, v
 | Case | Packages | Parity setup (1 rank) | Scaling setup (1, 2, 4, 8 ranks) |
 |---|---|---|---|
 | **1. `granular_pour`** | `GRANULAR` (`hertz/material` + Tsuji + Mindlin) vs `GranularDefaultPlugins` + `WallPlugin` | 1,000 glass spheres (`R = 2 mm`, `E = 50 MPa`, `e = 0.5`, `μ = 0.3`) pouring under gravity onto a frictional floor (`15,000` steps, `dt = 1e-5 s`) | 16,000 spheres × 3,000 steps (`48.0M` atom-steps), `(px, py, 1)` periodic x/y |
-| **2. `rotating_drum`** | `RIGID` + `GRANULAR` (`fix rigid/small molecule` + rotating `wall/gran/region`) vs `ClumpPlugin` + rotating cylinder wall | 300 touching 2-sphere rigid dimers (600 sub-spheres, `R = 2 mm`, `μ = 0.5`) in a drum (`R_drum = 50 mm`, `Ω = 3 rad/s`, `30,000` steps, `dt = 1e-5 s`) | 4,000 rigid dimers (8,000 sub-spheres) × 3,000 steps (`24.0M` atom-steps), `(1, 1, pz)` along periodic drum axis |
+| **2. `rotating_drum`** | `RIGID` + `GRANULAR` (`fix rigid/small molecule` + rotating `wall/gran/region`) vs `ClumpPlugin` + rotating cylinder wall | 300 touching 2-sphere rigid dimers (600 sub-spheres, `R = 2 mm`, `μ = 0.5`) in a drum (`R_drum = 50 mm`, `Ω = 3 rad/s`, `250,000` steps = `2.5 s`, `dt = 1e-5 s`; steady-state avalanching window `t ≥ 1.2 s`) | 4,000 rigid dimers (8,000 sub-spheres) × 3,000 steps (`24.0M` atom-steps), `(1, 1, pz)` along periodic drum axis |
 | **3. `bpm_tension`** | `BPM` (`bond_style bpm/spring smooth no`) vs `DemBondPlugin` (`axial_strain` breakage) | 21×6×6 3D bonded bar (756 atoms, 1,980 bonds, `K_n = 1e6 N/m`, `γ_n = 2 N·s/m`, `ε_c = 0.01`, `v_pull = 0.25 m/s`, `12,000` steps, `dt = 2e-7 s`) | 80×12×12 bar (11,520 atoms, 32,496 bonds) × 4,000 steps (`46.1M` atom-steps), `(px, py, 1)` |
 
 ## Physics Parity Results (`elizabeth-hpc`)
@@ -22,8 +22,9 @@ All three canonical cases **PASS** every declared gate:
 | | Settled gravitational PE | `6.8323e-3 J` | `6.8308e-3 J` | `0.022%` | `≤ 2.0%` | **PASS** |
 | | Bulk packing fraction `φ` | `0.5715` | `0.5716` | `0.022%` | `≤ 2.0%` | **PASS** |
 | | Full-trajectory `⟨z(t)⟩` RMSE | — | — | `0.040%` | `≤ 2.0%` | **PASS** |
-| **2. Rotating drum** | Steady-state COM lift angle `θ̄` | `27.174°` | `27.134°` | `0.040°` | `≤ 3.0°` | **PASS** |
-| | Steady-state COM radius `r̄_COM` | `38.995 mm` | `38.978 mm` | `0.033% R_drum` | `≤ 5.0%` | **PASS** |
+| **2. Rotating drum** | Steady-state COM lift angle `θ̄` (`t ≥ 1.2 s`, avalanching plateau `~29°–46°`) | `37.669°` (`±6.23°`) | `37.983°` (`±5.73°`) | `0.315°` | `≤ 3.0°` | **PASS** |
+| | Steady-window drift `|dθ/dt|` (`t ≥ 1.2 s`, vs `Ω = 171.9°/s`) | `+2.31°/s` | `+1.87°/s` | — | `≤ 5.0°/s` | **PASS** |
+| | Steady-state COM radius `r̄_COM` | `39.340 mm` | `39.280 mm` | `0.120% R_drum` | `≤ 5.0%` | **PASS** |
 | **3. BPM tension** | Elastic slope `dF_x/dε` (theory `72,000 N`) | `71868.986878 N` | `71868.986859 N` | `2.73e-10` | `≤ 0.5%` | **PASS** |
 | | Peak tensile force `F_peak` | `720.556326 N` | `720.556326 N` | `0.000%` | `≤ 1.0%` | **PASS** |
 | | Failure strain `ε_peak` | `0.0100` | `0.0100` | `0.000%` | `≤ 1.0%` | **PASS** |

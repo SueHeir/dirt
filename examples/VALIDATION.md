@@ -1108,7 +1108,7 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 | hopper_beverloo | Beverloo (empirical) + Choi/Kudrolli/Bazant quasi-2D experiment | empirical correlation / published slot exponent | PASS; exponent 1.53 vs 1.5 and published 1.48; prefactor untested |
 | plate_sinkage | Bekker form only | empirical / qualitative | DIAGNOSTIC; shallow trend plausible, deep-sinkage departure unresolved; no soil-specific parameter claim |
 | mankoc_silo | Mankoc et al. (2007) Granular Matter 9(6):407-414 (`arXiv:0707.4550`) 2D flat-bottom silo | empirical / paper benchmark | PASS (7/7 gates) across `R = 1.5..100`; `n = 1.5458` (`R² = 0.999915`), `C'_* = 1.2868` vs `1.0904` (18.01%), `b = 0.457`, Mankoc log-RMS `0.1137 < 0.1417` asymp. Beverloo `k=1`, `R_c ≈ 5` jamming onset; `R = 1.5, 2.0` jam-dominated (`N < 15`) |
-| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.022%`, rotating drum clumps `Δθ = 0.040°`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput on `elizabeth-hpc`: granular `0.63–0.68×` (3.75× at 8r), rigid drum `1.11×` (1r) to `0.73×` (8r), BPM `0.15×` (`tag_to_index` HashMap per-step bottleneck) |
+| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.022%`, rotating drum clumps steady avalanching `Δθ = 0.315°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput on `elizabeth-hpc`: granular `0.63–0.68×` (3.75× at 8r), rigid drum `1.11×` (1r) to `0.73×` (8r), BPM `0.15×` (`tag_to_index` HashMap per-step bottleneck) |
 
 ## What is not validated
 
@@ -1155,10 +1155,15 @@ on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
    ranks, `0.63–0.68×` of LAMMPS `22.89 → 86.74 M`, `3.79×`).
 2. **Rotating drum with multi-sphere rigid clumps (`rotating_drum`, `RIGID` +
    `GRANULAR`):** 300 touching 2-sphere rigid dimers (600 sub-spheres) in a
-   rotating drum (`R_drum = 50 mm`, `Ω = 3 rad/s`, `μ = 0.5`). **PASS**:
-   steady-state bed COM lift angle agrees to **0.040°** (`27.174°` vs
-   `27.134°`, gate `≤ 3.0°`) and COM radial offset agrees to **0.033% of
-   `R_drum`** (gate `≤ 5%`). Scaling (8,000 atoms / 4,000 dimers × 3,000 steps,
+   rotating drum (`R_drum = 50 mm`, `Ω = 3 rad/s`, `μ = 0.5`, run for `2.5 s`
+   / `250,000` steps through initial lift-up to `~47°` at `t ≈ 0.39 s` and six
+   periodic slumping/avalanching cycles between `~29°` and `~46°`). **PASS**:
+   over the post-avalanche steady window (`t ∈ [1.2, 2.5] s`), both codes
+   satisfy the plateau gate (`|dθ/dt| = 2.31°/s` DIRT, `1.87°/s` LAMMPS vs
+   gate `≤ 5.0°/s`, `< 1.4%` of `Ω = 171.9°/s`), steady-state bed COM lift
+   angle agrees to **0.315°** (`37.669°` vs `37.983°`, gate `≤ 3.0°`), and COM
+   radial offset agrees to **0.120% of `R_drum`** (`39.340 mm` vs `39.280 mm`,
+   gate `≤ 5%`). Scaling (8,000 atoms / 4,000 dimers × 3,000 steps,
    1D axial decomposition): DIRT `8.61 → 32.12 M atom-steps/s` (`3.73×` at 8
    ranks; **`1.11×` faster than LAMMPS on 1 rank**, `0.89–0.90×` on 2–4 ranks,
    `0.73×` on 8 ranks).

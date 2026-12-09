@@ -681,7 +681,7 @@ def generate_all():
 
     c2_parity = gen_case2_state(300, lz=0.04, seed=42)
     write_case2_files(os.path.join(RUNS_DIR, "parity_rotating_drum"),
-                      0.04, c2_parity, steps=30000, record_every=200,
+                      0.04, c2_parity, steps=250000, record_every=500,
                       px=1, py=1, pz=1, neigh_every=5)
 
     l0_p, a3_p, b3_p = gen_case3_state(21, 6, 6)
@@ -917,41 +917,58 @@ def evaluate_and_plot():
     cy_l2 = np.array([float(r["com_y"]) for r in l2])
     r_l2 = np.hypot(cx_l2, cy_l2)
 
-    # Steady window: second half of run (t >= 0.15 s)
-    m_d2 = t_d2 >= 0.15
-    m_l2 = t_l2 >= 0.15
+    # Steady window: post-avalanche cascading plateau (t >= 1.2 s of 2.5 s run)
+    t_steady_start = 1.2
+    m_d2 = t_d2 >= t_steady_start
+    m_l2 = t_l2 >= t_steady_start
     ang_mean_d2 = float(np.mean(ang_d2[m_d2]))
     ang_mean_l2 = float(np.mean(ang_l2[m_l2]))
+    ang_std_d2 = float(np.std(ang_d2[m_d2]))
+    ang_std_l2 = float(np.std(ang_l2[m_l2]))
+    ang_slope_d2 = float(np.polyfit(t_d2[m_d2], ang_d2[m_d2], 1)[0])
+    ang_slope_l2 = float(np.polyfit(t_l2[m_l2], ang_l2[m_l2], 1)[0])
     ang_diff = abs(ang_mean_d2 - ang_mean_l2)
     r_mean_d2 = float(np.mean(r_d2[m_d2]))
     r_mean_l2 = float(np.mean(r_l2[m_l2]))
     r_diff_rel = abs(r_mean_d2 - r_mean_l2) / C2_R_DRUM
 
-    c2_pass = (ang_diff <= 3.0) and (r_diff_rel <= 0.05)
+    # Verify both codes actually reached a cascading plateau (drift << Omega = 171.9 deg/s)
+    plateau_ok = (abs(ang_slope_d2) <= 5.0) and (abs(ang_slope_l2) <= 5.0)
+    c2_pass = plateau_ok and (ang_diff <= 3.0) and (r_diff_rel <= 0.05)
     summary["cases"]["rotating_drum"] = {
         "pass": c2_pass,
+        "steady_window_s": [t_steady_start, float(t_d2[-1])],
         "angle_mean_dirt_deg": ang_mean_d2,
         "angle_mean_lammps_deg": ang_mean_l2,
+        "angle_std_dirt_deg": ang_std_d2,
+        "angle_std_lammps_deg": ang_std_l2,
+        "angle_slope_dirt_deg_per_s": ang_slope_d2,
+        "angle_slope_lammps_deg_per_s": ang_slope_l2,
+        "plateau_ok": plateau_ok,
         "angle_diff_deg": ang_diff,
         "com_r_dirt": r_mean_d2,
         "com_r_lammps": r_mean_l2,
         "com_r_diff_over_Rdrum": r_diff_rel,
-        "gate": "|Δangle| <= 3.0 deg, |Δr_COM|/R_drum <= 5%",
+        "gate": "|dθ/dt| <= 5.0 deg/s (plateau), |Δangle| <= 3.0 deg, |Δr_COM|/R_drum <= 5%",
     }
     summary["overall_pass"] &= c2_pass
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
-    axes[0].plot(t_l2 * 1e3, ang_l2, "k-", lw=2.2, label="LAMMPS (rigid/small)")
-    axes[0].plot(t_d2 * 1e3, ang_d2, "C1--", lw=1.8, label="DIRT (ClumpPlugin)")
-    axes[0].axvline(150.0, color="gray", ls=":", lw=1.0, label="Steady window start")
-    axes[0].set_xlabel("Time (ms)")
+    axes[0].plot(t_l2, ang_l2, "k-", lw=2.0, label="LAMMPS (rigid/small)")
+    axes[0].plot(t_d2, ang_d2, "C1--", lw=1.6, label="DIRT (ClumpPlugin)")
+    axes[0].axvline(t_steady_start, color="gray", ls=":", lw=1.2, label=f"Steady window (t ≥ {t_steady_start:.1f} s)")
+    axes[0].hlines(ang_mean_l2, t_steady_start, t_l2[-1], colors="k", linestyles="-.", lw=1.1, alpha=0.7,
+                   label=f"LAMMPS θ̄ = {ang_mean_l2:.2f}°")
+    axes[0].hlines(ang_mean_d2, t_steady_start, t_d2[-1], colors="C1", linestyles=":", lw=1.4, alpha=0.9,
+                   label=f"DIRT θ̄ = {ang_mean_d2:.2f}°")
+    axes[0].set_xlabel("Time (s)")
     axes[0].set_ylabel("Bed COM lift angle θ (deg)")
     axes[0].set_title(f"Case 2: Rotating Drum Rigid Clumps (Δθ = {ang_diff:.2f}°)")
-    axes[0].legend()
+    axes[0].legend(fontsize=8)
     axes[0].grid(alpha=0.3)
 
-    axes[1].plot(cx_l2 * 1e3, cy_l2 * 1e3, "k-", lw=2.2, label="LAMMPS COM path")
-    axes[1].plot(cx_d2 * 1e3, cy_d2 * 1e3, "C1--", lw=1.8, label="DIRT COM path")
+    axes[1].plot(cx_l2 * 1e3, cy_l2 * 1e3, "k-", lw=1.6, alpha=0.85, label="LAMMPS COM path")
+    axes[1].plot(cx_d2 * 1e3, cy_d2 * 1e3, "C1--", lw=1.4, alpha=0.85, label="DIRT COM path")
     axes[1].set_xlabel("Bed COM x (mm)")
     axes[1].set_ylabel("Bed COM y (mm)")
     axes[1].set_title(f"COM Trajectory (Δr/R_drum = {r_diff_rel*100:.2f}%)")
@@ -1089,6 +1106,8 @@ def evaluate_and_plot():
         json.dump(summary, f, indent=2)
     print(json.dumps(summary, indent=2))
     print(f"\nOVERALL PHYSICS PARITY: {'PASS' if summary['overall_pass'] else 'FAIL'}")
+    if not summary["overall_pass"]:
+        sys.exit(1)
 
 
 def main():
