@@ -209,6 +209,8 @@ fn make_walls(sc: &ScenarioCfg) -> Walls {
         sphere_active: Vec::new(),
         regions: Vec::new(),
         region_active: Vec::new(),
+        meshes: Vec::new(),
+        mesh_active: Vec::new(),
         time: 0.0,
     }
 }

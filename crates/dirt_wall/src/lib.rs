@@ -58,6 +58,7 @@
 //! | **Cylinder** | Infinite cylinder along X/Y/Z axis with finite axial bounds | `type = "cylinder"` |
 //! | **Sphere** | Sphere defined by center and radius | `type = "sphere"` |
 //! | **Region** | Any [`Region`] shape used as a wall surface | `type = "region"` |
+//! | **Mesh** | Arbitrary binary/ASCII STL triangle mesh with BVH SDF and rigid motion | `type = "mesh"` |
 //!
 //! All wall types treat the wall as having infinite mass and infinite radius
 //! for contact mechanics, so the effective radius equals the particle radius
@@ -72,7 +73,11 @@
 //! | **Oscillating** | Sinusoidal displacement along the wall normal |
 //! | **Servo** | Proportional controller adjusting velocity to reach a target force |
 //!
-//! Motion is currently supported only for plane walls.
+//! Plane walls support `velocity`, `oscillate`, and `servo`. STL mesh walls
+//! (`type = "mesh"`) support `velocity` (constant translation), `wiggle`
+//! (sinusoidal translation), `rotate` (`origin`, `axis`, `omega` or `period`),
+//! and simultaneous `velocity` + `rotate`, plus per-mesh MPI-reduced force and
+//! torque reaction telemetry.
 //!
 //! # TOML Configuration
 //!
@@ -154,7 +159,8 @@
 //! |--------|----------|---------|
 //! | [`wall_move`] | `PreInitialIntegration` | Updates wall positions from motion modes |
 //! | [`wall_zero_force_accumulators`] | `PreForce` | Zeros per-wall force accumulators |
-//! | [`wall_contact_force`] | `Force` | Computes normal contact + damping + adhesion |
+//! | [`wall_contact_force`] | `Force` | Computes normal contact + damping + adhesion forces for all wall types |
+//! | [`wall_reduce_mesh_telemetry`] | `PostForce` | MPI-reduces per-mesh reaction force and torque telemetry |
 
 // Public API documentation-completeness gate: every public item in this crate
 // must carry a doc comment. Enforced on both `cargo build` (rustc) and
@@ -165,14 +171,19 @@
 mod config;
 mod contact;
 mod geometry;
+mod mesh;
 mod motion;
 mod plugin;
 pub mod springs;
 
-pub use config::{OscillateDef, ServoDef, WallDef};
+pub use config::{MeshRotateDef, MeshWiggleDef, OscillateDef, ServoDef, WallDef};
 pub use contact::wall_contact_force;
+pub use field_geom;
 pub use geometry::{WallCylinder, WallPlane, WallRegion, WallSphere, Walls};
-pub use motion::{wall_move, wall_zero_force_accumulators, WallMotion};
+pub use mesh::{MeshContact, MeshMotion, MeshSurfaceMode, MeshTelemetry, WallMesh, WallMeshError};
+pub use motion::{
+    wall_move, wall_reduce_mesh_telemetry, wall_zero_force_accumulators, WallMotion,
+};
 pub use plugin::WallPlugin;
 pub use springs::{WallSpring, WallSpringStore, WALL_SPRING_LEN};
 

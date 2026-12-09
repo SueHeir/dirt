@@ -1,6 +1,7 @@
 //! Wall contact-force kernel.
 
 use crate::geometry::Walls;
+use crate::mesh::MeshTelemetry;
 use crate::springs::WallSpringStore;
 use dirt_atom::{DemAtom, MaterialTable, SQRT_5_6};
 use grass_scheduler::prelude::*;
@@ -915,6 +916,165 @@ pub fn wall_contact_force(
         }
         for (idx, &f) in reg_forces.iter().enumerate() {
             walls.regions[idx].force_accumulator += f;
+        }
+
+        // ── STL/BVH triangle-mesh walls ─────────────────────────────────────
+        let nmeshes = walls.meshes.len();
+        let mut mesh_telemetry = vec![MeshTelemetry::default(); nmeshes];
+        for (mesh_idx, mesh) in walls.meshes.iter().enumerate() {
+            if !walls.mesh_active[mesh_idx] {
+                continue;
+            }
+            let wall_mat = mesh.material_index;
+            let torque_origin = mesh.world_torque_origin();
+            let wall_omega = mesh.angular_velocity;
+            let sds_rolling = material_table.rolling_model == "sds";
+
+            for i in 0..nlocal {
+                let pos = [
+                    atoms.pos[i][0] as f64,
+                    atoms.pos[i][1] as f64,
+                    atoms.pos[i][2] as f64,
+                ];
+                let radius = dem.radius[i];
+
+                let Some(contact) = mesh.query_contact(pos, radius) else {
+                    continue;
+                };
+
+                let mat_i = atoms.atom_type[i] as usize;
+                let [nx, ny, nz] = contact.normal;
+                let delta = contact.delta;
+                let m_r = atoms.mass[i] as f64;
+
+                let v_rel = [
+                    atoms.vel[i][0] as f64 - contact.wall_velocity[0],
+                    atoms.vel[i][1] as f64 - contact.wall_velocity[1],
+                    atoms.vel[i][2] as f64 - contact.wall_velocity[2],
+                ];
+                let v_n = v_rel[0] * nx + v_rel[1] * ny + v_rel[2] * nz;
+
+                let f_net = wall_normal_force(
+                    &material_table,
+                    mat_i,
+                    wall_mat,
+                    radius,
+                    delta,
+                    v_n,
+                    m_r,
+                    false,
+                );
+
+                let mut force_on_particle = [f_net * nx, f_net * ny, f_net * nz];
+                atoms.force[i][0] += force_on_particle[0] as Accum;
+                atoms.force[i][1] += force_on_particle[1] as Accum;
+                atoms.force[i][2] += force_on_particle[2] as Accum;
+
+                let omega_rel = [
+                    dem.omega[i][0] - wall_omega[0],
+                    dem.omega[i][1] - wall_omega[1],
+                    dem.omega[i][2] - wall_omega[2],
+                ];
+                let mut couple_on_particle = [0.0f64; 3];
+
+                // Twisting friction torque (relative spin about local normal).
+                let mu_tw = material_table.twisting_friction_ij[mat_i][wall_mat];
+                if mu_tw > 0.0 {
+                    let tt = wall_twisting_torque([nx, ny, nz], omega_rel, radius, f_net, mu_tw);
+                    dem.torque[i][0] += tt[0];
+                    dem.torque[i][1] += tt[1];
+                    dem.torque[i][2] += tt[2];
+                    couple_on_particle[0] += tt[0];
+                    couple_on_particle[1] += tt[1];
+                    couple_on_particle[2] += tt[2];
+                }
+
+                // Tangential (Mindlin) sliding friction (kind = 4).
+                let mu = material_table.friction_ij[mat_i][wall_mat];
+                if mu > 0.0 {
+                    let beta = material_table.beta_ij[mat_i][wall_mat];
+                    let g_eff = material_table.g_eff_ij[mat_i][wall_mat];
+                    let old = springs.tangential(i, 4, mesh_idx as u32);
+                    let (ft, tau, ns) = wall_tangential_force(
+                        [nx, ny, nz],
+                        v_rel,
+                        dem.omega[i],
+                        radius,
+                        delta,
+                        f_net,
+                        m_r,
+                        g_eff,
+                        mu,
+                        beta,
+                        dt,
+                        old,
+                    );
+                    atoms.force[i][0] += ft[0] as Accum;
+                    atoms.force[i][1] += ft[1] as Accum;
+                    atoms.force[i][2] += ft[2] as Accum;
+                    force_on_particle[0] += ft[0];
+                    force_on_particle[1] += ft[1];
+                    force_on_particle[2] += ft[2];
+                    dem.torque[i][0] += tau[0];
+                    dem.torque[i][1] += tau[1];
+                    dem.torque[i][2] += tau[2];
+                    springs.set_tangential(i, 4, mesh_idx as u32, ns);
+                }
+
+                // Rolling-resistance torque (kind = 4, relative spin).
+                let mu_r = material_table.rolling_friction_ij[mat_i][wall_mat];
+                if mu_r > 0.0 {
+                    let k_roll = material_table.rolling_stiffness_ij[mat_i][wall_mat];
+                    let gamma_roll = material_table.rolling_damping_ij[mat_i][wall_mat];
+                    let old_rd = springs.rolling(i, 4, mesh_idx as u32);
+                    let (tr, new_rd) = wall_rolling_torque(
+                        [nx, ny, nz],
+                        omega_rel,
+                        radius,
+                        f_net,
+                        mu_r,
+                        k_roll,
+                        gamma_roll,
+                        sds_rolling,
+                        dt,
+                        old_rd,
+                    );
+                    dem.torque[i][0] += tr[0];
+                    dem.torque[i][1] += tr[1];
+                    dem.torque[i][2] += tr[2];
+                    couple_on_particle[0] += tr[0];
+                    couple_on_particle[1] += tr[1];
+                    couple_on_particle[2] += tr[2];
+                    if sds_rolling {
+                        springs.set_rolling(i, 4, mesh_idx as u32, new_rd);
+                    }
+                }
+
+                let lever = [
+                    contact.contact_point[0] - torque_origin[0],
+                    contact.contact_point[1] - torque_origin[1],
+                    contact.contact_point[2] - torque_origin[2],
+                ];
+                mesh_telemetry[mesh_idx].record_contact(
+                    f_net,
+                    force_on_particle,
+                    couple_on_particle,
+                    lever,
+                );
+            }
+        }
+        for (idx, t) in mesh_telemetry.into_iter().enumerate() {
+            let mesh = &mut walls.meshes[idx];
+            mesh.force_accumulator += t.normal_force_sum;
+            mesh.local_telemetry.force[0] += t.force[0];
+            mesh.local_telemetry.force[1] += t.force[1];
+            mesh.local_telemetry.force[2] += t.force[2];
+            mesh.local_telemetry.torque[0] += t.torque[0];
+            mesh.local_telemetry.torque[1] += t.torque[1];
+            mesh.local_telemetry.torque[2] += t.torque[2];
+            mesh.local_telemetry.normal_force_sum += t.normal_force_sum;
+            mesh.local_telemetry.contact_count += t.contact_count;
+            mesh.telemetry = mesh.local_telemetry;
         }
 
         // Drop the entries nothing touched this step: those are the contacts

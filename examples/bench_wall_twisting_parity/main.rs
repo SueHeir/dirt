@@ -169,17 +169,7 @@ fn expected_tau_x(mat: &MaterialCfg, sc: &ScenarioCfg) -> f64 {
 }
 
 fn make_empty_walls() -> Walls {
-    Walls {
-        planes: Vec::new(),
-        active: Vec::new(),
-        cylinders: Vec::new(),
-        cylinder_active: Vec::new(),
-        spheres: Vec::new(),
-        sphere_active: Vec::new(),
-        regions: Vec::new(),
-        region_active: Vec::new(),
-        time: 0.0,
-    }
+    Walls::default()
 }
 
 fn make_plane_walls(sc: &ScenarioCfg) -> Walls {

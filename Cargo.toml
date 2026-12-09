@@ -34,6 +34,8 @@ soil_derive = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1
 soil_fixes = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
 soil_print = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
 soil_verlet = { git = "https://github.com/SueHeir/soil.git", rev = "7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0", version = "0.1.5", default-features = false }
+# FIELD geometry substrate (zero-dependency pure-Rust STL/BVH/SDF)
+field_geom = { git = "https://github.com/SueHeir/field.git", rev = "5057636b0e6c58485134a28b83b66e5eceba3fc8" }
 # DIRT workspace members
 dirt_atom = { path = "crates/dirt_atom", version = "0.1.5" }
 dirt_bond = { path = "crates/dirt_bond", version = "0.1.5" }
@@ -310,3 +312,7 @@ path = "examples/bench_mdr_elastoplastic_normal/main.rs"
 [[example]]
 name = "bench_hooke_wall_rebound"
 path = "examples/bench_hooke_wall_rebound/main.rs"
+
+[[example]]
+name = "bench_mesh_wall_mpi"
+path = "examples/bench_mesh_wall_mpi/main.rs"

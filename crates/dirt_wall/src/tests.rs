@@ -50,6 +50,8 @@ fn make_walls(planes: Vec<WallPlane>) -> Walls {
         sphere_active: Vec::new(),
         regions: Vec::new(),
         region_active: Vec::new(),
+        meshes: Vec::new(),
+        mesh_active: Vec::new(),
         time: 0.0,
     }
 }
@@ -81,6 +83,15 @@ fn wall_def(wall_type: &str, material: &str) -> WallDef {
         oscillate: None,
         servo: None,
         region: None,
+        file: None,
+        two_sided: None,
+        sign_method: None,
+        scale: None,
+        offset: None,
+        weld_tolerance: None,
+        torque_origin: None,
+        rotate: None,
+        wiggle: None,
         temperature: None,
     }
 }
@@ -796,6 +807,8 @@ fn make_walls_with_cylinder(cyl: WallCylinder) -> Walls {
         sphere_active: Vec::new(),
         regions: Vec::new(),
         region_active: Vec::new(),
+        meshes: Vec::new(),
+        mesh_active: Vec::new(),
         time: 0.0,
     }
 }
@@ -810,6 +823,8 @@ fn make_walls_with_sphere(sph: WallSphere) -> Walls {
         sphere_active: vec![true],
         regions: Vec::new(),
         region_active: Vec::new(),
+        meshes: Vec::new(),
+        mesh_active: Vec::new(),
         time: 0.0,
     }
 }
@@ -824,6 +839,8 @@ fn make_walls_with_region(reg: WallRegion) -> Walls {
         sphere_active: Vec::new(),
         regions: vec![reg],
         region_active: vec![true],
+        meshes: Vec::new(),
+        mesh_active: Vec::new(),
         time: 0.0,
     }
 }
@@ -870,6 +887,8 @@ fn make_named_wall_set(name: &str) -> Walls {
             temperature: None,
         }],
         region_active: vec![true],
+        meshes: Vec::new(),
+        mesh_active: Vec::new(),
         time: 0.0,
     }
 }

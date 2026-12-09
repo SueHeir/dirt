@@ -4,7 +4,7 @@ Wall contact forces for DIRT (DEM) simulations: Hertz normal contact with viscou
 
 ## What it does
 
-Parses `[[wall]]` entries from the TOML config, resolves each wall's material against the `[[dem.materials]]` table, and computes wall–particle contact forces every timestep. Walls have infinite mass and infinite radius, so the effective radius is the particle radius and the reduced mass is the particle mass. Plane walls can move (constant velocity, sinusoidal oscillation, or servo force-feedback); cylinder, sphere, and region walls are static. Walls carry an optional `name` for runtime enable/disable and an optional `temperature` field.
+Parses `[[wall]]` entries from the TOML config, resolves each wall's material against the `[[dem.materials]]` table, and computes wall–particle contact forces every timestep. Walls have infinite mass and infinite radius, so the effective radius is the particle radius and the reduced mass is the particle mass. Plane walls can move (constant velocity, sinusoidal oscillation, or servo force-feedback); STL/BVH triangle-mesh walls (`type = "mesh"`) support rigid-body translation, sinusoidal wiggle, rotation, and combined translation+rotation without BVH rebuilds, plus per-mesh MPI-reduced force and torque reaction telemetry; cylinder, sphere, and region walls are static. Walls carry an optional `name` for runtime enable/disable and an optional `temperature` field.
 
 ## Friction & adhesion
 
@@ -25,6 +25,7 @@ Malformed `[[wall]]` config (bad TOML, unknown cylinder axis, wrong-length `cent
 | `"cylinder"` | Axis-aligned cylinder with finite axial bounds and inside/outside modes |
 | `"sphere"` | Sphere with inside/outside modes |
 | `"region"` | Any `soil_core` `Region` shape used as a wall surface |
+| `"mesh"` | Arbitrary binary/ASCII STL triangle mesh via `field_geom` BVH SDF, rigid-body translation/rotation/wiggle, and per-mesh force/torque reaction telemetry |
 
 Plane motion modes: static, constant velocity, sinusoidal oscillation along the normal, and proportional servo (drives velocity toward a target contact force).
 
@@ -34,10 +35,11 @@ Plane motion modes: static, constant velocity, sinusoidal oscillation along the 
 |------|------|
 | `WallPlugin` | Registers the `Walls` resource and contact/motion systems; depends on `DemAtomPlugin` |
 | `WallDef`, `OscillateDef`, `ServoDef` | TOML config structs |
-| `WallPlane`, `WallCylinder`, `WallSphere`, `WallRegion` | Runtime wall representations |
-| `WallMotion` | `Static`, `ConstantVelocity`, `Oscillate`, `Servo` |
-| `Walls` | Resource holding all walls with per-wall active flags; `deactivate_by_name`, `activate_by_name` |
-| `wall_move`, `wall_zero_force_accumulators`, `wall_contact_force` | Systems (PreInitialIntegration / PreForce / Force) |
+| `WallPlane`, `WallCylinder`, `WallSphere`, `WallRegion`, `WallMesh` | Runtime wall representations |
+| `WallMotion`, `MeshMotion` | Plane and rigid-body mesh motion modes |
+| `MeshSurfaceMode`, `MeshTelemetry` | Signed/two-sided mesh contact mode and per-mesh force/torque reaction telemetry |
+| `Walls` | Resource holding all walls with per-wall active flags; `deactivate_by_name`, `activate_by_name`, `push_mesh`, `mesh_telemetry_by_name` |
+| `wall_move`, `wall_zero_force_accumulators`, `wall_contact_force`, `wall_reduce_mesh_telemetry` | Systems (PreInitialIntegration / PreForce / Force / PostForce) |
 
 ## TOML configuration
 
@@ -68,6 +70,15 @@ point_z = 0.1
 normal_z = -1.0
 material = "glass"
 servo = { target_force = 100.0, max_velocity = 0.1, gain = 0.001 }
+
+# Rotating STL triangle-mesh wall (LIGGGHTS fix mesh/surface + fix move/mesh parity)
+[[wall]]
+type = "mesh"
+file = "drum.stl"
+material = "glass"
+name = "flighted_drum"
+inside = true
+rotate = { origin = [0.0, 0.0, 0.0], axis = [0.0, 0.0, 1.0], omega = 4.0 }
 ```
 
 ## Usage
