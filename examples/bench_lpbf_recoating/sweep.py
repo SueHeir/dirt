@@ -84,6 +84,13 @@ ALL_CASES = [
     "nist_pst_100um",
 ]
 
+# Loose random-sequential packing is a wedge with an 80 deg front face. After
+# gravity compaction (~2.5x in z) the face is still steeper than any plausible
+# repose angle, so it avalanches to the material's own repose angle during
+# settling. (A vertical block released by removing the front dam instead gives
+# a dam-break runout far below the repose angle; see README "Initial heap".)
+HEAP_FRONT_SLOPE_DEG = 80.0
+
 SMOKE_CASES = [
     "escano_fig8_al",
     "escano_fig8_gr",
@@ -132,8 +139,16 @@ def pack_non_overlapping_box(
     z_bounds: tuple[float, float],
     periodic_y: bool = False,
     max_attempts_per_particle: int = 80,
+    front_slope_deg: float | None = None,
 ) -> list[tuple[float, float, float, float]]:
-    """Fast cell-list random sequential packing with guaranteed zero overlap."""
+    """Fast cell-list random sequential packing with guaranteed zero overlap.
+
+    If `front_slope_deg` is given, the packing region is a wedge: a particle is
+    accepted only if its top lies under the plane z = z0 + (x1 - x) tan(theta),
+    i.e. the charge has a sloped front face at the +x end instead of a vertical
+    one. This lets the settled charge relax to its own repose angle instead of
+    undergoing a dam-break runout when the front dam is released.
+    """
     x0, x1 = x_bounds
     y0, y1 = y_bounds
     z0, z1 = z_bounds
@@ -161,6 +176,10 @@ def pack_non_overlapping_box(
             px = float(rng.uniform(px_lo, px_hi))
             py = float(rng.uniform(py_lo, py_hi))
             pz = float(rng.uniform(pz_lo, pz_hi))
+            if front_slope_deg is not None and (pz + r - z0) > (x1 - px) * math.tan(
+                math.radians(front_slope_deg)
+            ):
+                continue
 
             ix = int(math.floor((px - x0) / cell))
             iy = int(math.floor((py - y0) / cell_y)) % ny_cells if periodic_y else int(math.floor((py - y0) / cell))
@@ -331,10 +350,11 @@ def generate_escano_67um() -> None:
     particles = pack_non_overlapping_box(
         rng,
         radii,
-        x_bounds=(0.00062, 0.00208),
+        x_bounds=(0.00062, 0.00225),
         y_bounds=(0.0, 0.0010),
         z_bounds=(0.0, 0.0022),
         periodic_y=False,
+        front_slope_deg=HEAP_FRONT_SLOPE_DEG,
     )
     csv_path = cdir / "data" / "particles.csv"
     write_particles_csv(csv_path, particles)
@@ -356,7 +376,7 @@ processors_z = 1
 
 [domain]
 x_low = 0.0
-x_high = 0.0050
+x_high = 0.0070
 y_low = 0.0
 y_high = 0.0010
 z_low = 0.0
@@ -441,13 +461,13 @@ material = "graphite"
 name = "wall_xmin"
 
 [[wall]]
-point_x = 0.0050
+point_x = 0.0070
 normal_x = -1.0
 material = "graphite"
 name = "wall_xmax"
 
 [[wall]]
-point_x = 0.0021
+point_x = 0.0069
 normal_x = -1.0
 material = "graphite"
 name = "front_dam"
@@ -491,14 +511,14 @@ d_mean = 6.7e-5
 sample_interval = 1000
 snapshot_stride = 5
 settle_damper_gamma = 120.0
-settle_damper_steps = 20000
+settle_damper_steps = 100000
 
 [output]
 dir = "{rel_out}"
 
 [[run]]
 name = "settling"
-steps = 40000
+steps = 160000
 thermo = 10000
 dt = 5.0e-7
 
@@ -522,10 +542,11 @@ def generate_escano_23um() -> None:
     particles = pack_non_overlapping_box(
         rng,
         radii,
-        x_bounds=(0.00042, 0.00125),
+        x_bounds=(0.00042, 0.00135),
         y_bounds=(0.0, 0.00022),
         z_bounds=(0.0, 0.00095),
         periodic_y=True,
+        front_slope_deg=HEAP_FRONT_SLOPE_DEG,
     )
     csv_path = cdir / "data" / "particles.csv"
     write_particles_csv(csv_path, particles)
@@ -547,7 +568,7 @@ processors_z = 1
 
 [domain]
 x_low = 0.0
-x_high = 0.0032
+x_high = 0.0045
 y_low = 0.0
 y_high = 0.00022
 z_low = 0.0
@@ -620,13 +641,13 @@ material = "graphite"
 name = "wall_xmin"
 
 [[wall]]
-point_x = 0.0032
+point_x = 0.0045
 normal_x = -1.0
 material = "graphite"
 name = "wall_xmax"
 
 [[wall]]
-point_x = 0.00127
+point_x = 0.0044
 normal_x = -1.0
 material = "graphite"
 name = "front_dam"
@@ -670,14 +691,14 @@ d_mean = 2.3e-5
 sample_interval = 2000
 snapshot_stride = 5
 settle_damper_gamma = 200.0
-settle_damper_steps = 30000
+settle_damper_steps = 200000
 
 [output]
 dir = "{rel_out}"
 
 [[run]]
 name = "settling"
-steps = 60000
+steps = 300000
 thermo = 15000
 dt = 2.0e-7
 
@@ -697,7 +718,7 @@ def generate_nist_pst_case(case_name: str, gap_um: float, use_rough_bed: bool) -
     rng = np.random.default_rng(2023000 + int(gap_um))
 
     wy = 0.00040  # 0.40 mm periodic slice (~10.4 * D50)
-    x_hi = 0.0045
+    x_hi = 0.0060
     particles: list[tuple[float, float, float, float]] = []
 
     n_fixed = 0
@@ -724,10 +745,11 @@ def generate_nist_pst_case(case_name: str, gap_um: float, use_rough_bed: bool) -
     free_pts = pack_non_overlapping_box(
         rng,
         radii_free,
-        x_bounds=(0.00062, 0.00175),
+        x_bounds=(0.00062, 0.00190),
         y_bounds=(0.0, wy),
         z_bounds=(z_sub + 5e-6, z_sub + 0.00155),
         periodic_y=True,
+        front_slope_deg=HEAP_FRONT_SLOPE_DEG,
     )
     particles.extend(free_pts)
 
@@ -825,7 +847,7 @@ material = "blade_ceramic"
 name = "wall_xmax"
 
 [[wall]]
-point_x = 0.00178
+point_x = 0.00590
 normal_x = -1.0
 material = "blade_ceramic"
 name = "front_dam"
@@ -869,14 +891,14 @@ d_mean = 3.84e-5
 sample_interval = 1000
 snapshot_stride = 4
 settle_damper_gamma = 160.0
-settle_damper_steps = 25000
+settle_damper_steps = 130000
 
 [output]
 dir = "{rel_out}"
 
 [[run]]
 name = "settling"
-steps = 50000
+steps = 200000
 thermo = 12500
 dt = 3.5e-7
 
@@ -977,6 +999,20 @@ def load_snapshots(case_name: str) -> dict[int, dict[str, Any]]:
         for k in ("tag", "x", "y", "z", "vx", "vy", "vz", "r"):
             s[k] = np.array(s[k])
     return snaps
+
+
+def spread_start_ke(case_name: str) -> float:
+    """Total kinetic energy (J) at the instant the blade starts moving.
+
+    A settled heap should be orders of magnitude below the in-flow KE; this
+    is reported so a reader can check the heap was at rest before spreading.
+    """
+    p = CASES_DIR / case_name / "data" / "recoating_trace.csv"
+    if not p.exists():
+        return float("nan")
+    with p.open() as f:
+        rows = list(csv.DictReader(f))
+    return float(rows[0]["ke"]) if rows else float("nan")
 
 
 def analyze_fig8_case(case_name: str) -> dict[str, float]:
@@ -1252,6 +1288,13 @@ def analyze_nist_pst(
     # Flow speed in the shear/slope zone in front of the blade (lab frame)
     speed_lab_mm_s = np.hypot(vx_lab, vz_lab) * 1e3
     max_lab_speed = float(np.nanmax(speed_lab_mm_s)) if np.any(np.isfinite(speed_lab_mm_s)) else 0.0
+    max_loc = None
+    if np.any(np.isfinite(speed_lab_mm_s)):
+        iz_m, ix_m = np.unravel_index(int(np.nanargmax(speed_lab_mm_s)), speed_lab_mm_s.shape)
+        max_loc = [
+            float(0.5 * (x_edges[ix_m] + x_edges[ix_m + 1]) * 1e3),
+            float(0.5 * (z_edges[iz_m] + z_edges[iz_m + 1]) * 1e3),
+        ]
 
     return {
         "n_mid_snaps": len(mid_snaps),
@@ -1265,6 +1308,7 @@ def analyze_nist_pst(
         "mean_top_height_um": float(np.mean(z_top_layer)),
         "p90_top_height_um": float(np.percentile(z_top_layer, 90)) if n_layer > 0 else 0.0,
         "max_lab_speed_mm_s": max_lab_speed,
+        "max_lab_speed_loc_mm": max_loc,
         "x_centers_mm": 0.5 * (x_edges[:-1] + x_edges[1:]) * 1e3,
         "z_centers_mm": 0.5 * (z_edges[:-1] + z_edges[1:]) * 1e3,
         "vx_lab_mm_s": vx_lab * 1e3,
@@ -1297,56 +1341,72 @@ def evaluate_and_plot() -> int:
         verdict = status if status else ("PASS" if passed else "FAIL")
         gates.append({"name": name, "measured": measured, "target": target, "verdict": verdict})
 
-    # Gate 1: Escano Fig. 8 boundary friction (Al and Graphite)
+    # ------------------------------------------------------------------
+    # Pass-band policy (one rule for every Escano observable):
+    #   PASS iff |DIRT time-mean - Escano mean| <= 2 * (Escano reported SD).
+    # The SDs are the paper's own frame-to-frame fluctuation SDs (Results,
+    # Figs. 3-6), so the band is "inside the experiment's own 95% fluctuation
+    # envelope". It is NOT tuned to the simulation output.
+    # ------------------------------------------------------------------
+    def band2(ref_mean: float, ref_sd: float) -> tuple[float, float]:
+        return ref_mean - 2.0 * ref_sd, ref_mean + 2.0 * ref_sd
+
+    def in_band(val: float, lo: float, hi: float) -> bool:
+        return math.isfinite(val) and lo <= val <= hi
+
+    # Gate 1: Escano Fig. 8 boundary friction (Al and Graphite).
+    # VERIFICATION tier: the wall friction parameters were chosen so that the
+    # geometric mix equals Escano's measured mu; this gate checks that DIRT's
+    # wall contact reproduces mu = -a/g for a lone sliding 67 um sphere.
     if fig8_al and fig8_gr:
-        al_ok = abs(fig8_al["mu_measured"] - ESCANO_REF["mu_al"]) <= 0.025
-        gr_ok = abs(fig8_gr["mu_measured"] - ESCANO_REF["mu_gr"]) <= 0.020
+        al_ok = abs(fig8_al["mu_measured"] - ESCANO_REF["mu_al"]) <= 0.0125
+        gr_ok = abs(fig8_gr["mu_measured"] - ESCANO_REF["mu_gr"]) <= 0.009
         add_gate(
-            "Escano Fig. 8 boundary friction (Al / Graphite)",
-            f"mu_Al={fig8_al['mu_measured']:.3f} (a={fig8_al['accel_m_s2']:.2f} m/s^2), "
-            f"mu_gr={fig8_gr['mu_measured']:.3f} (a={fig8_gr['accel_m_s2']:.2f} m/s^2)",
-            "mu_Al=0.25 +/- 0.025, mu_gr=0.18 +/- 0.020",
+            "Escano Fig. 8 boundary friction (Al / Graphite) [verification]",
+            f"mu_Al={fig8_al['mu_measured']:.4f} (a={fig8_al['accel_m_s2']:.3f} m/s^2), "
+            f"mu_gr={fig8_gr['mu_measured']:.4f} (a={fig8_gr['accel_m_s2']:.3f} m/s^2)",
+            "mu_Al=0.25 +/- 5%, mu_gr=0.18 +/- 5% (exp: a=-2.5, -1.8 m/s^2)",
             al_ok and gr_ok,
         )
 
-    # Gates 2-6: Escano 67 um and 23 um
-    if e67:
-        a67 = e67["aor_mean_deg"]
+    # Gates 2-9: Escano 67 um and 23 um heap observables.
+    for tag, res in (("67um", e67), ("23um", e23)):
+        ref = ESCANO_REF[tag]
+        label = "67 um" if tag == "67um" else "23 um"
+        if not res:
+            add_gate(f"Escano {label} heap observables", "no steady heap snapshots", "-", False, "WITHHELD")
+            continue
+        lo, hi = band2(ref["aor_mean_deg"], ref["aor_std_deg"])
         add_gate(
-            "Escano Fig. 3 dynamic AoR (67 um 316L)",
-            f"{a67:.1f} +/- {e67['aor_std_deg']:.1f} deg",
-            "36 +/- 6 deg (exp: 36 +/- 2 deg)",
-            abs(a67 - 36.0) <= 6.0,
+            f"Escano Fig. 3 dynamic AoR ({label} 316L)",
+            f"{res['aor_mean_deg']:.1f} +/- {res['aor_std_deg']:.1f} deg (n={res['n_snaps']})",
+            f"[{lo:.0f}, {hi:.0f}] deg (exp: {ref['aor_mean_deg']:.0f} +/- {ref['aor_std_deg']:.0f} deg)",
+            in_band(res["aor_mean_deg"], lo, hi),
         )
-        v67 = e67["v_slope_mean_mm_s"]
+        lo, hi = band2(ref["ra_mean_um"], ref["ra_std_um"])
         add_gate(
-            "Escano Fig. 5 slope surface speed (67 um 316L)",
-            f"{v67:.1f} +/- {e67['v_slope_std_mm_s']:.1f} mm/s",
-            "77 +/- 20 mm/s (exp: 77 +/- 7 mm/s)",
-            math.isfinite(v67) and abs(v67 - 77.0) <= 20.0,
+            f"Escano Fig. 4 slope roughness Ra ({label} 316L)",
+            f"{res['ra_mean_um']:.1f} +/- {res['ra_std_um']:.1f} um (Ra/d={res['ra_over_d']:.2f})",
+            f"[{max(lo, 0.0):.0f}, {hi:.0f}] um (exp: {ref['ra_mean_um']:.0f} +/- {ref['ra_std_um']:.0f} um)",
+            in_band(res["ra_mean_um"], lo, hi),
         )
-        vc67 = e67["v_cluster_mean_mm_s"]
+        lo, hi = band2(ref["v_slope_mean_mm_s"], ref["v_slope_std_mm_s"])
         add_gate(
-            "Escano Fig. 6 cluster/wavefront speed (67 um 316L)",
-            f"{vc67:.1f} +/- {e67['v_cluster_std_mm_s']:.1f} mm/s (n={e67['n_clusters']})",
-            "50-90 mm/s (exp: 67-73 mm/s, +/-15-23 mm/s)",
-            math.isfinite(vc67) and (50.0 <= vc67 <= 90.0),
+            f"Escano Fig. 5 slope surface flow speed ({label} 316L)",
+            f"{res['v_slope_mean_mm_s']:.1f} +/- {res['v_slope_std_mm_s']:.1f} mm/s",
+            f"[{lo:.0f}, {hi:.0f}] mm/s (exp: {ref['v_slope_mean_mm_s']:.0f} +/- {ref['v_slope_std_mm_s']:.0f} mm/s)",
+            in_band(res["v_slope_mean_mm_s"], lo, hi),
         )
-    if e23:
-        a23 = e23["aor_mean_deg"]
-        add_gate(
-            "Escano Fig. 3 dynamic AoR (23 um 316L)",
-            f"{a23:.1f} +/- {e23['aor_std_deg']:.1f} deg",
-            "45 +/- 8 deg (exp: 45 +/- 4 deg)",
-            abs(a23 - 45.0) <= 8.0,
-        )
-        v23 = e23["v_slope_mean_mm_s"]
-        add_gate(
-            "Escano Fig. 5 slope surface speed (23 um 316L)",
-            f"{v23:.1f} +/- {e23['v_slope_std_mm_s']:.1f} mm/s",
-            "50 +/- 14 mm/s (exp: 50 +/- 14 mm/s)",
-            math.isfinite(v23) and abs(v23 - 50.0) <= 14.0,
-        )
+        if tag == "67um":
+            # Escano Fig. 6: cluster B ("hard") 67 +/- 15 mm/s is the tighter of
+            # the two reported clusters; cluster A is 73 +/- 23 mm/s.
+            lo, hi = band2(ref["v_cluster_hard_mm_s"], ref["v_cluster_hard_std_mm_s"])
+            add_gate(
+                "Escano Fig. 6 cluster/wavefront speed (67 um 316L)",
+                f"{res['v_cluster_mean_mm_s']:.1f} +/- {res['v_cluster_std_mm_s']:.1f} mm/s (n={res['n_clusters']})",
+                f"[{lo:.0f}, {hi:.0f}] mm/s (exp: B 67 +/- 15, A 73 +/- 23 mm/s)",
+                in_band(res["v_cluster_mean_mm_s"], lo, hi),
+            )
     if e67 and e23:
         aor_trend = e23["aor_mean_deg"] > e67["aor_mean_deg"]
         speed_trend = e67["v_slope_mean_mm_s"] > e23["v_slope_mean_mm_s"]
@@ -1360,16 +1420,37 @@ def evaluate_and_plot() -> int:
             aor_trend and speed_trend and ra_trend,
         )
 
-    # Gate 7: NIST PST (NIST.AMS.100-56) spread-layer gap & PSD segregation
-    if n40 and n100:
-        phi_ok = n100["phi_layer"] > n40["phi_layer"] and n100["phi_layer"] >= 0.25
-        psd_ok = n40["d50_layer_um"] < n40["d50_feed_um"]
+    # Gate: NIST PST (NIST.AMS.100-56). The report publishes NO quantitative
+    # layer density, PSD shift or velocity magnitudes (Sec. 4.1-4.3 describe
+    # methods only; Sec. 3 gives Figs. 10-11 as colour maps). The only
+    # checkable statement is qualitative (Sec. 3): "the fastest flow response
+    # occurs several layers above the spread layer and also along the recoater
+    # blade wall and the heap incline". We test: the lab-frame speed maximum
+    # lies in front of the blade (x_rel > 0) and at z_rel >= gap + 2*D50.
+    for nm, res, gap_um in (("40 um gap", n40, 40.0), ("100 um gap", n100, 100.0)):
+        if not res:
+            add_gate(f"NIST PST Sec. 3 flow structure ({nm})", "not run", "-", False, "WITHHELD")
+            continue
+        loc = res.get("max_lab_speed_loc_mm")
+        if loc is None:
+            add_gate(f"NIST PST Sec. 3 flow structure ({nm})", "no velocity field", "-", False, "WITHHELD")
+            continue
+        z_req = (gap_um + 2.0 * NIST_REF["d50_um"]) * 1e-3
+        ok = loc[0] > 0.0 and loc[1] >= z_req
         add_gate(
-            "NIST PST Sec. 3-4 layer packing & gap-driven PSD shift (60 mm/s)",
-            f"phi(40um)={n40['phi_layer']:.3f} vs phi(100um)={n100['phi_layer']:.3f}; "
-            f"D50_layer(40um)={n40['d50_layer_um']:.1f} < D50_feed={n40['d50_feed_um']:.1f} um",
-            "phi(100um) > phi(40um), phi(100um) >= 0.25, D50_layer(40um) < D50_feed",
-            phi_ok and psd_ok,
+            f"NIST PST Sec. 3 flow structure ({nm}) [qualitative]",
+            f"max lab |v|={res['max_lab_speed_mm_s']:.0f} mm/s at x-x_blade={loc[0]:.2f} mm, z={loc[1]:.2f} mm",
+            f"in front of blade and z >= gap+2*D50 = {z_req:.3f} mm",
+            ok,
+        )
+    if n40 and n100:
+        add_gate(
+            "NIST PST Sec. 4 spread-layer solid fraction / PSD shift",
+            f"phi(40um)={n40['phi_layer']:.3f}, phi(100um)={n100['phi_layer']:.3f}; "
+            f"D50_layer(40um)={n40['d50_layer_um']:.1f} vs D50_feed={n40['d50_feed_um']:.1f} um",
+            "no published reference value in NIST.AMS.100-56",
+            False,
+            "WITHHELD",
         )
 
     # Save machine-readable summary
@@ -1383,6 +1464,9 @@ def evaluate_and_plot() -> int:
         },
         "nist_pst_100um": {
             k: v for k, v in n100.items() if not isinstance(v, np.ndarray)
+        },
+        "ke_at_spread_start_J": {
+            c: spread_start_ke(c) for c in ("escano_67um", "escano_23um", "nist_pst_40um", "nist_pst_100um")
         },
         "gates": gates,
     }
@@ -1438,8 +1522,8 @@ def evaluate_and_plot() -> int:
     if e67 or e23 or fig8_al:
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.4))
         cats = ["67 µm\nslope", "67 µm\ncluster/wave", "23 µm\nslope"]
-        exp_means = [77.0, 70.0, 50.0]
-        exp_errs = [7.0, 19.0, 14.0]
+        exp_means = [77.0, 67.0, 50.0]  # cluster: Escano Fig. 6 cluster B (hard)
+        exp_errs = [7.0, 15.0, 14.0]
         dirt_means = [
             e67.get("v_slope_mean_mm_s", np.nan) if e67 else np.nan,
             e67.get("v_cluster_mean_mm_s", np.nan) if e67 else np.nan,
@@ -1591,7 +1675,10 @@ def evaluate_and_plot() -> int:
         print(f"         Target  : {g['target']}")
     print("=" * 78)
     print(f"Result: {n_pass}/{len(gates)} gates PASS")
-    return 0 if (gates and n_pass == len(gates)) else 1
+    n_fail = sum(1 for g in gates if g["verdict"] == "FAIL")
+    n_with = sum(1 for g in gates if g["verdict"] == "WITHHELD")
+    print(f"         ({n_fail} FAIL, {n_with} WITHHELD)")
+    return 0 if (gates and n_fail == 0) else 1
 
 
 def main() -> int:

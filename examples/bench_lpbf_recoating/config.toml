@@ -11,7 +11,7 @@ processors_z = 1
 
 [domain]
 x_low = 0.0
-x_high = 0.0050
+x_high = 0.0070
 y_low = 0.0
 y_high = 0.0010
 z_low = 0.0
@@ -106,14 +106,15 @@ material = "graphite"
 name = "wall_xmin"
 
 [[wall]]
-point_x = 0.0050
+point_x = 0.0070
 normal_x = -1.0
 material = "graphite"
 name = "wall_xmax"
 
-# Temporary front dam holding initial powder charge during settling
+# Front dam: kept just inside the far wall so the wedge-shaped charge relaxes
+# freely to its repose angle during settling; removed when spreading starts.
 [[wall]]
-point_x = 0.0021
+point_x = 0.0069
 normal_x = -1.0
 material = "graphite"
 name = "front_dam"
@@ -158,14 +159,14 @@ d_mean = 6.7e-5
 sample_interval = 1000
 snapshot_stride = 10
 settle_damper_gamma = 120.0
-settle_damper_steps = 20000
+settle_damper_steps = 100000
 
 [output]
 dir = "examples/bench_lpbf_recoating"
 
 [[run]]
 name = "settling"
-steps = 40000
+steps = 160000
 thermo = 10000
 dt = 5.0e-7
 
