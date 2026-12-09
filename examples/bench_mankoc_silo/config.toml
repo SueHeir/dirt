@@ -46,6 +46,7 @@ format = "csv"
 material = "grain"
 radius = 0.002
 density = 2500.0
+columns = { x = 0, y = 1, z = 2, radius = 3 }
 
 # Left vertical silo wall (x = 0.0)
 [[wall]]
@@ -59,25 +60,9 @@ point_x = 0.20
 normal_x = -1.0
 material = "grain"
 
-# Flat bottom left plate: x in [0, x_L - 0.5*dp] = [0, 0.078]
-[[wall]]
-point_z = 0.05
-normal_z = 1.0
-material = "grain"
-bound_x_low = 0.0
-bound_x_high = 0.078
-
-# Flat bottom right plate: x in [x_R + 0.5*dp, L] = [0.122, 0.20]
-[[wall]]
-point_z = 0.05
-normal_z = 1.0
-material = "grain"
-bound_x_low = 0.122
-bound_x_high = 0.20
-
 # Removable blocker sealing the orifice during settling
 [[wall]]
-point_z = 0.05
+point_z = 0.052
 normal_z = 1.0
 material = "grain"
 name = "blocker"
@@ -85,7 +70,7 @@ bound_x_low = 0.078
 bound_x_high = 0.122
 
 [mankoc_silo]
-orifice_z = 0.048
+orifice_z = 0.05
 recirculate_z = 0.036
 recirculate = true
 silo_width = 0.20
@@ -96,7 +81,7 @@ y_plane = 0.002
 sample_interval = 1000
 unjam_stall_steps = 0
 unjam_vz = 0.35
-lip_tags = [1, 2]
+n_fixed_floor = 40
 
 [output]
 dir = "examples/bench_mankoc_silo"

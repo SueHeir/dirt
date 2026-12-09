@@ -2171,11 +2171,11 @@ fn jkr_full_hysteretic_contact_cycle() {
         "Pull-off force mismatch: {f_pull} vs -{f_c}"
     );
 
-    // 4. Pull just before snap-off: neck still active, force ~ -(5/6)*pi*w*R*
-    let f_pre_snap = eval_at_delta(&mut atom, &registry, 0.999 * delta_s);
+    // 4. Pull just before snap-off: neck still active, matches exact JKR curve and approaches -(5/6)*pi*w*R*
+    let f_pre_snap = eval_at_delta(&mut atom, &registry, 0.999999 * delta_s);
     let expected_snap = -(5.0 / 6.0) * std::f64::consts::PI * w * r_eff;
     assert!(
-        (f_pre_snap - expected_snap).abs() / expected_snap.abs() < 0.05,
+        (f_pre_snap - expected_snap).abs() / expected_snap.abs() < 0.005,
         "Pre-snap force mismatch: {f_pre_snap} vs {expected_snap}"
     );
 
@@ -2319,7 +2319,11 @@ fn type_c_rolling_integrated_contact_hertz_and_hooke() {
         app.add_resource(neighbor);
         app.add_resource(registry);
         app.add_resource(mt);
-        app.add_plugins(HertzMindlinContactPlugin);
+        if contact_model == "hooke" {
+            app.add_update_system(hooke_contact_force, ParticleSimScheduleSet::Force);
+        } else {
+            app.add_update_system(hertz_mindlin_contact_force, ParticleSimScheduleSet::Force);
+        }
         app.organize_systems();
         app.run();
 

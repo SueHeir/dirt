@@ -73,52 +73,53 @@ def case_name(r_ratio: float) -> str:
 def case_geometry(r_ratio: float, smoke: bool = False) -> dict:
     """Return silo dimensions and step counts satisfying Mankoc Section I criteria."""
     d0 = r_ratio * DP
+    t_acc = math.sqrt(d0 / G)
     if smoke:
         l_diam = max(2.5 * r_ratio, 30.0)
-        h_diam = 36.0
+        h_diam = max(40.0, 1.2 * l_diam)
         fill_steps = 4000
-        flow_steps = 12000 if r_ratio <= 6.0 else 8000
+        # Ensure at least 2.8 * sqrt(D0/g) flowing time so the steady arch develops
+        t_flow = max(0.24, 2.8 * t_acc)
+        flow_steps = int(math.ceil(t_flow / DT / 500.0)) * 500
         sample_interval = 400
     else:
         # Mankoc Section I: L >= max(2.5 * D0, D0 + 30*dp, 50*dp)
         l_diam = max(2.5 * r_ratio, r_ratio + 30.0, 50.0)
         if r_ratio <= 25.0:
-            h_diam = 65.0
+            h_diam = max(65.0, 1.2 * l_diam)
             fill_steps = 8000
         elif r_ratio <= 50.0:
-            h_diam = 140.0
+            h_diam = 150.0
             fill_steps = 6000
         else:
-            h_diam = 240.0
+            h_diam = 260.0
             fill_steps = 4000
 
         if r_ratio <= 1.5:
-            flow_steps = 60000
+            t_flow = 1.20
             sample_interval = 500
         elif r_ratio <= 2.0:
-            flow_steps = 50000
+            t_flow = 1.00
             sample_interval = 500
         elif r_ratio <= 3.0:
-            flow_steps = 40000
+            t_flow = 0.80
             sample_interval = 500
         elif r_ratio <= 4.0:
-            flow_steps = 30000
-            sample_interval = 500
-        elif r_ratio <= 6.0:
-            flow_steps = 25000
+            t_flow = 0.60
             sample_interval = 500
         elif r_ratio <= 10.0:
-            flow_steps = 20000
+            t_flow = max(0.40, 3.0 * t_acc)
             sample_interval = 400
         elif r_ratio <= 25.0:
-            flow_steps = 14000
+            t_flow = max(0.36, 3.0 * t_acc)
             sample_interval = 300
         elif r_ratio <= 50.0:
-            flow_steps = 10000
+            t_flow = max(0.45, 2.8 * t_acc)
             sample_interval = 250
         else:
-            flow_steps = 8000
-            sample_interval = 200
+            t_flow = max(0.55, 2.7 * t_acc)
+            sample_interval = 250
+        flow_steps = int(math.ceil(t_flow / DT / 500.0)) * 500
 
     silo_w = l_diam * DP
     bed_h = h_diam * DP
@@ -138,8 +139,8 @@ def case_geometry(r_ratio: float, smoke: bool = False) -> dict:
     }
 
 
-def write_particles_csv(csv_path: Path, geom: dict, seed: int = 42) -> int:
-    """Write two fixed orifice-lip spheres (tags 1,2) + jittered hex-lattice grains."""
+def write_particles_csv(csv_path: Path, geom: dict, seed: int = 42) -> tuple[int, int]:
+    """Write rough flat-bottom floor grains (tags 1..=n_fixed) + jittered hex-lattice grains."""
     rng = random.Random(seed)
     silo_w = geom["silo_w"]
     d0 = geom["d0"]
@@ -151,18 +152,28 @@ def write_particles_csv(csv_path: Path, geom: dict, seed: int = 42) -> int:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     rows: list[tuple[float, float, float]] = []
 
-    # Tag 1 & 2: C1-continuous fixed orifice-lip spheres flush with flat floor z = Z_FLOOR
-    rows.append((x_left - 0.5 * DP, Y_PLANE, Z_FLOOR - 0.5 * DP))
-    rows.append((x_right + 0.5 * DP, Y_PLANE, Z_FLOOR - 0.5 * DP))
+    # Fixed flat-bottom floor grains centered at z = Z_FLOOR (Mankoc Section II.C).
+    # Innermost left grain centered at x_left - 0.5*dp (inner edge at x_left),
+    # innermost right grain centered at x_right + 0.5*dp (inner edge at x_right),
+    # so the clear opening at z = Z_FLOOR is exact D0 = x_right - x_left.
+    x = x_left - 0.5 * DP
+    while x >= 0.45 * DP:
+        rows.append((x, Y_PLANE, Z_FLOOR))
+        x -= DP
+    x = x_right + 0.5 * DP
+    while x <= silo_w - 0.45 * DP:
+        rows.append((x, Y_PLANE, Z_FLOOR))
+        x += DP
+    n_fixed = len(rows)
 
-    # Jittered hexagonal lattice (zero initial overlap, breaks crystalline symmetry)
+    # Jittered hexagonal lattice starting above the floor grains (z >= Z_FLOOR + 1.15*dp)
     dx = 1.06 * DP
     dz = 0.94 * DP
     jitter = 0.02 * DP
     x_min = 0.65 * DP
     x_max = silo_w - 0.65 * DP
-    z = Z_FLOOR + 0.62 * DP
-    z_max = Z_FLOOR + bed_h
+    z = Z_FLOOR + 1.15 * DP
+    z_max = Z_FLOOR + 1.15 * DP + bed_h
     row_idx = 0
     while z <= z_max:
         x_offset = 0.5 * dx if (row_idx % 2 == 1) else 0.0
@@ -171,25 +182,26 @@ def write_particles_csv(csv_path: Path, geom: dict, seed: int = 42) -> int:
             jx = rng.uniform(-jitter, jitter)
             jz = rng.uniform(-jitter, jitter)
             px = min(max(x + jx, 0.55 * DP), silo_w - 0.55 * DP)
-            pz = max(z + jz, Z_FLOOR + 0.55 * DP)
+            pz = max(z + jz, Z_FLOOR + 1.08 * DP)
             rows.append((px, Y_PLANE, pz))
             x += dx
         z += dz
         row_idx += 1
 
     with csv_path.open("w", newline="") as f:
+        f.write("x,y,z,radius\n")
         for px, py, pz in rows:
-            f.write(f"{px:.8f},{py:.8f},{pz:.8f}\n")
-    return len(rows) - 2
+            f.write(f"{px:.8f},{py:.8f},{pz:.8f},{RP:.6f}\n")
+    return n_fixed, len(rows) - n_fixed
 
 
-def write_case_config(case_dir: Path, particles_csv: Path, geom: dict) -> Path:
+def write_case_config(case_dir: Path, particles_csv: Path, geom: dict, n_fixed: int) -> Path:
     silo_w = geom["silo_w"]
     d0 = geom["d0"]
     xc = 0.5 * silo_w
-    x_l_plate = xc - 0.5 * d0 - 0.5 * DP
-    x_r_plate = xc + 0.5 * d0 + 0.5 * DP
-    orifice_z = Z_FLOOR - 0.5 * DP
+    x_l_edge = xc - 0.5 * d0
+    x_r_edge = xc + 0.5 * d0
+    orifice_z = Z_FLOOR
     recirculate_z = Z_FLOOR - 3.0 * DP
     recirc_str = "true" if geom["recirculate"] else "false"
 
@@ -240,6 +252,7 @@ format = "csv"
 material = "grain"
 radius = {RP:.6f}
 density = {RHO:.1f}
+columns = {{ x = 0, y = 1, z = 2, radius = 3 }}
 
 [[wall]]
 point_x = 0.0
@@ -256,22 +269,22 @@ point_z = {Z_FLOOR:.6f}
 normal_z = 1.0
 material = "grain"
 bound_x_low = 0.0
-bound_x_high = {x_l_plate:.6f}
+bound_x_high = {x_l_edge - 0.5 * DP:.6f}
 
 [[wall]]
 point_z = {Z_FLOOR:.6f}
 normal_z = 1.0
 material = "grain"
-bound_x_low = {x_r_plate:.6f}
+bound_x_low = {x_r_edge + 0.5 * DP:.6f}
 bound_x_high = {silo_w:.6f}
 
 [[wall]]
-point_z = {Z_FLOOR:.6f}
+point_z = {Z_FLOOR + 0.5 * DP:.6f}
 normal_z = 1.0
 material = "grain"
 name = "blocker"
-bound_x_low = {x_l_plate:.6f}
-bound_x_high = {x_r_plate:.6f}
+bound_x_low = {x_l_edge - 0.5 * DP:.6f}
+bound_x_high = {x_r_edge + 0.5 * DP:.6f}
 
 [mankoc_silo]
 orifice_z = {orifice_z:.6f}
@@ -285,7 +298,7 @@ y_plane = {Y_PLANE:.6f}
 sample_interval = {geom['sample_interval']}
 unjam_stall_steps = {geom['unjam_stall_steps']}
 unjam_vz = 0.35
-lip_tags = [1, 2]
+n_fixed_floor = {n_fixed}
 
 [output]
 dir = "{rel_out}"
@@ -310,10 +323,9 @@ dt = {DT:.6e}
 
 def generate_cases(ratios: list[float], smoke: bool = False) -> list[dict]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    # Also ensure default particles CSV exists for standalone config.toml (R = 10)
+    # Also regenerate default particles CSV for standalone config.toml (R = 10)
     default_csv = DATA_DIR / "particles_default.csv"
-    if not default_csv.exists():
-        write_particles_csv(default_csv, case_geometry(10.0, smoke=False), seed=10)
+    write_particles_csv(default_csv, case_geometry(10.0, smoke=False), seed=10)
 
     specs = []
     for idx, r in enumerate(ratios):
@@ -321,8 +333,8 @@ def generate_cases(ratios: list[float], smoke: bool = False) -> list[dict]:
         cname = case_name(r)
         cdir = SWEEP_DIR / ("smoke_" + cname if smoke else cname)
         pcsv = cdir / "particles.csv"
-        n_grains = write_particles_csv(pcsv, geom, seed=100 + idx)
-        cfg = write_case_config(cdir, pcsv, geom)
+        n_fixed, n_grains = write_particles_csv(pcsv, geom, seed=100 + idx)
+        cfg = write_case_config(cdir, pcsv, geom, n_fixed)
         geom["case_name"] = cname
         geom["case_dir"] = cdir
         geom["config_path"] = cfg
@@ -396,11 +408,15 @@ def fit_discharge_rate(curve_csv: Path, r_ratio: float) -> dict:
         }
 
     # Use active_time (excludes jammed stall intervals, matching Mankoc Section II.A-B).
-    # Fit linear slope over the steady window: skip initial 15% transient.
+    # Skip the physical free-fall arch startup transient t_skip = 1.2 * sqrt(D0 / g).
     t_arr = active_times
     c_arr = [float(c) for c in counts]
     n = len(t_arr)
-    i0 = max(1, int(0.15 * n))
+    t_acc = math.sqrt((r_ratio * DP) / G)
+    t_skip = min(max(0.05, 1.2 * t_acc), 0.55 * t_arr[-1])
+    i0 = 1
+    while i0 < n - 2 and t_arr[i0] < t_skip:
+        i0 += 1
     i1 = n
 
     xs = t_arr[i0:i1]
@@ -422,15 +438,27 @@ def fit_discharge_rate(curve_csv: Path, r_ratio: float) -> dict:
     if slope <= 0.0 and active_times[-1] > 0.0:
         slope = counts[-1] / active_times[-1]
 
+    if total_count := (counts[-1] if counts else 0):
+        pass
+    regime = (
+        "jam-dominated"
+        if total_count < 15
+        else ("avalanche" if (jams and jams[-1] > 0) else "continuous")
+    )
+    if regime == "jam-dominated" and times:
+        slope = total_count / max(times[-1], 1e-9)
+        r2 = 0.0
+
     return {
         "R": r_ratio,
         "W_b": slope,
         "W_b_star": slope / SQRT_G_OVER_DP,
         "W_b_r2": r2,
-        "total_count": counts[-1],
+        "total_count": total_count,
         "total_time": times[-1],
         "active_time": active_times[-1],
         "jams": jams[-1],
+        "regime": regime,
     }
 
 
@@ -534,12 +562,13 @@ def analyze_and_plot(ratios: list[float], smoke: bool = False) -> bool:
                 "total_time",
                 "active_time",
                 "jams",
+                "regime",
             ],
         )
         writer.writeheader()
         writer.writerows(rows)
 
-    flowing = [row for row in rows if row["W_b_star"] > 0.0]
+    flowing = [row for row in rows if row["W_b_star"] > 0.0 and row.get("regime") != "jam-dominated"]
     rs = [row["R"] for row in flowing]
     ws = [row["W_b_star"] for row in flowing]
 
@@ -567,7 +596,11 @@ def analyze_and_plot(ratios: list[float], smoke: bool = False) -> bool:
     # 4. Evaluate quantitative gates
     exp_tol = SMOKE_EXP_TOL if smoke else ASYMP_EXP_TOL
     r2_min = SMOKE_R2_MIN if smoke else ASYMP_R2_MIN
-    c_star_rel_err = abs(c_mankoc - MANKOC_2D_C_STAR) / MANKOC_2D_C_STAR
+    # In smoke mode (only R = 3..20), 2-parameter (C'_*, b) is collinear without
+    # the R = 50, 100 asymptote, so gate the single-parameter C_* against Mankoc ref;
+    # in full mode (R = 1.5..100), gate the unconstrained Mankoc Eq. (3) C'_*.
+    c_star_check_val = c_bev1 if smoke else c_mankoc
+    c_star_rel_err = abs(c_star_check_val - MANKOC_2D_C_STAR) / MANKOC_2D_C_STAR
 
     checks = {
         "monotone_R_ge_2p5": monotone,
@@ -643,7 +676,8 @@ def make_plots(rows: list[dict], metrics: dict) -> None:
         return
 
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
-    flowing = [r for r in rows if r["W_b_star"] > 0.0]
+    flowing = [r for r in rows if r["W_b_star"] > 0.0 and r.get("regime") != "jam-dominated"]
+    jammed = [r for r in rows if r["W_b_star"] > 0.0 and r.get("regime") == "jam-dominated"]
     rs = np.array([r["R"] for r in flowing], dtype=float)
     ws = np.array([r["W_b_star"] for r in flowing], dtype=float)
 
@@ -695,8 +729,19 @@ def make_plots(rows: list[dict], metrics: dict) -> None:
         color="#111111",
         ms=6,
         mfc="#1f77b4",
-        label="DIRT 2D flat-bottom silo",
+        label="DIRT 2D flat-bottom silo (resolved flow)",
     )
+    if jammed:
+        ax.loglog(
+            [r["R"] for r in jammed],
+            [r["W_b_star"] for r in jammed],
+            "o",
+            color="#d62728",
+            ms=6,
+            mfc="none",
+            mew=1.5,
+            label="DIRT jam-dominated (N < 15, excluded from fit)",
+        )
     ax.axvline(5.0, color="#888888", ls="-.", lw=1.0, alpha=0.7)
     ax.text(5.3, ws.min() * 1.4, "Rc ≈ 5 (jamming onset)", fontsize=8.5, color="#555555")
     ax.set_xlabel(r"Orifice ratio $R = D_0 / d_p$")

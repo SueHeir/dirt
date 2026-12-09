@@ -53,8 +53,9 @@ struct MankocSiloConfig {
     unjam_stall_steps: usize,
     /// Upward velocity pulse (m/s) applied in the arch zone on unjamming.
     unjam_vz: f64,
-    /// Tags of fixed orifice-lip spheres (pinned every step).
-    lip_tags: Vec<u32>,
+    /// Number of fixed floor grains (tags 1..=n_fixed_floor) forming the rough
+    /// flat bottom (Mankoc et al. 2007 Section II.C).
+    n_fixed_floor: u32,
     /// Stop early once this many grains have discharged (0 = run full stage).
     target_discharged: usize,
 }
@@ -62,7 +63,7 @@ struct MankocSiloConfig {
 impl Default for MankocSiloConfig {
     fn default() -> Self {
         Self {
-            orifice_z: 0.048,
+            orifice_z: 0.05,
             recirculate_z: 0.036,
             recirculate: true,
             silo_width: 0.20,
@@ -73,19 +74,19 @@ impl Default for MankocSiloConfig {
             sample_interval: 1000,
             unjam_stall_steps: 0,
             unjam_vz: 0.35,
-            lip_tags: vec![1, 2],
+            n_fixed_floor: 40,
             target_discharged: 0,
         }
     }
 }
 
-/// Pinned initial positions of the two fixed orifice-lip spheres.
-struct LipState {
+/// Pinned initial positions of the fixed flat-bottom floor grains (indexed by tag - 1).
+struct FloorState {
     initialized: bool,
-    pinned: Vec<(u32, [f64; 3])>,
+    pinned: Vec<[f64; 3]>,
 }
 
-impl LipState {
+impl FloorState {
     fn new() -> Self {
         Self {
             initialized: false,
@@ -144,14 +145,14 @@ fn main() {
     };
 
     app.add_resource(SiloTracker::new(cfg));
-    app.add_resource(LipState::new());
+    app.add_resource(FloorState::new());
 
     app.add_update_system(
-        pin_lips_and_2d_forces,
+        pin_floor_and_2d_forces,
         ParticleSimScheduleSet::PostForce,
     );
     app.add_update_system(
-        pin_lips_and_2d_kinematics,
+        pin_floor_and_2d_kinematics,
         ParticleSimScheduleSet::PostFinalIntegration,
     );
     app.add_update_system(
@@ -166,18 +167,18 @@ fn main() {
     app.start();
 }
 
-/// Zero out-of-plane forces/torques (exact 2D monolayer) and pin orifice-lip spheres.
-fn pin_lips_and_2d_forces(
+/// Zero out-of-plane forces/torques (exact 2D monolayer) and pin fixed floor grains.
+fn pin_floor_and_2d_forces(
     mut atoms: ResMut<Atom>,
     registry: Res<AtomDataRegistry>,
     tracker: Res<SiloTracker>,
 ) {
-    let mut dem = registry.expect_mut::<DemAtom>("pin_lips_and_2d_forces");
+    let mut dem = registry.expect_mut::<DemAtom>("pin_floor_and_2d_forces");
     let nlocal = atoms.nlocal() as usize;
-    let lip_tags = &tracker.cfg.lip_tags;
+    let n_fixed = tracker.cfg.n_fixed_floor;
 
     for i in 0..nlocal {
-        if lip_tags.contains(&atoms.tag[i]) {
+        if atoms.tag[i] >= 1 && atoms.tag[i] <= n_fixed {
             atoms.force[i] = [0.0; 3];
             dem.torque[i] = [0.0; 3];
         } else {
@@ -188,38 +189,37 @@ fn pin_lips_and_2d_forces(
     }
 }
 
-/// Enforce 2D monolayer kinematics and keep orifice-lip spheres strictly fixed.
-fn pin_lips_and_2d_kinematics(
+/// Enforce 2D monolayer kinematics and keep fixed floor grains strictly pinned.
+fn pin_floor_and_2d_kinematics(
     mut atoms: ResMut<Atom>,
     registry: Res<AtomDataRegistry>,
     tracker: Res<SiloTracker>,
-    mut lips: ResMut<LipState>,
+    mut floor: ResMut<FloorState>,
 ) {
-    let mut dem = registry.expect_mut::<DemAtom>("pin_lips_and_2d_kinematics");
+    let mut dem = registry.expect_mut::<DemAtom>("pin_floor_and_2d_kinematics");
     let nlocal = atoms.nlocal() as usize;
-    let lip_tags = &tracker.cfg.lip_tags;
+    let n_fixed = tracker.cfg.n_fixed_floor;
     let y_plane = tracker.cfg.y_plane as Real;
 
-    if !lips.initialized {
+    if !floor.initialized {
+        floor.pinned = vec![[0.0; 3]; n_fixed as usize];
         for i in 0..nlocal {
             let tag = atoms.tag[i];
-            if lip_tags.contains(&tag) {
-                lips.pinned.push((
-                    tag,
-                    [
-                        atoms.pos[i][0] as f64,
-                        atoms.pos[i][1] as f64,
-                        atoms.pos[i][2] as f64,
-                    ],
-                ));
+            if tag >= 1 && tag <= n_fixed {
+                floor.pinned[(tag - 1) as usize] = [
+                    atoms.pos[i][0] as f64,
+                    atoms.pos[i][1] as f64,
+                    atoms.pos[i][2] as f64,
+                ];
             }
         }
-        lips.initialized = true;
+        floor.initialized = true;
     }
 
     for i in 0..nlocal {
         let tag = atoms.tag[i];
-        if let Some((_, p)) = lips.pinned.iter().find(|(t, _)| *t == tag) {
+        if tag >= 1 && tag <= n_fixed {
+            let p = floor.pinned[(tag - 1) as usize];
             atoms.pos[i][0] = p[0] as Real;
             atoms.pos[i][1] = p[1] as Real;
             atoms.pos[i][2] = p[2] as Real;
@@ -246,9 +246,10 @@ fn open_orifice(
     tracker.flow_start_step = run_state.total_cycle;
 
     let nlocal = atoms.nlocal() as usize;
+    let n_fixed = tracker.cfg.n_fixed_floor;
     let mut max_z = tracker.cfg.z_floor + 5.0 * tracker.cfg.dp;
     for i in 0..nlocal {
-        if !tracker.cfg.lip_tags.contains(&atoms.tag[i]) {
+        if atoms.tag[i] > n_fixed {
             let z = atoms.pos[i][2] as f64;
             if z > max_z {
                 max_z = z;
@@ -291,9 +292,10 @@ fn track_discharge_and_recirculate(
     let mut max_bed_z = tracker.cfg.z_floor + 4.0 * dp;
     let mut to_recirculate: Vec<usize> = Vec::new();
 
+    let n_fixed = tracker.cfg.n_fixed_floor;
     for i in 0..nlocal {
         let tag = atoms.tag[i];
-        if tracker.cfg.lip_tags.contains(&tag) {
+        if tag <= n_fixed {
             continue;
         }
         let z = atoms.pos[i][2] as f64;
@@ -363,7 +365,7 @@ fn track_discharge_and_recirculate(
         let z_hi = tracker.cfg.z_floor + 4.5 * dp;
         let vz_pulse = tracker.cfg.unjam_vz;
         for i in 0..nlocal {
-            if tracker.cfg.lip_tags.contains(&atoms.tag[i]) {
+            if atoms.tag[i] <= n_fixed {
                 continue;
             }
             let x = atoms.pos[i][0] as f64;
