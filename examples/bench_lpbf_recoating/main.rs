@@ -54,7 +54,8 @@ struct LpbfRecoatingConfig {
     edge_radius: f64,
     /// Substrate top z-coordinate (m).
     z_substrate: f64,
-    /// Number of pinned rough-bed particles (tags 1..=n_fixed_bed; 0 = smooth floor).
+    /// Number of pinned rough-bed particles (0-based tags 0..n_fixed_bed, i.e. the first
+    /// n_fixed_bed rows of the particle CSV; 0 = smooth floor).
     n_fixed_bed: u32,
     /// Mean particle diameter (m) for blade-bound scaling and diagnostics.
     d_mean: f64,
@@ -92,7 +93,7 @@ impl Default for LpbfRecoatingConfig {
     }
 }
 
-/// Pinned initial positions of fixed rough-bed particles (indexed by tag - 1).
+/// Pinned initial positions of fixed rough-bed particles (indexed by 0-based tag).
 struct FixedBedState {
     initialized: bool,
     pinned: Vec<[f64; 3]>,
@@ -243,7 +244,7 @@ fn pin_bed_and_settle_damp_forces(
     let gamma = tracker.cfg.settle_damper_gamma;
 
     for i in 0..nlocal {
-        if atoms.tag[i] >= 1 && atoms.tag[i] <= n_fixed {
+        if atoms.tag[i] < n_fixed {
             atoms.force[i] = [0.0; 3];
             dem.torque[i] = [0.0; 3];
         } else if damp_active {
@@ -270,8 +271,8 @@ fn pin_bed_and_init_kinematics(
         bed.pinned = vec![[0.0; 3]; n_fixed as usize];
         for i in 0..nlocal {
             let tag = atoms.tag[i];
-            if tag >= 1 && tag <= n_fixed {
-                bed.pinned[(tag - 1) as usize] = [
+            if tag < n_fixed {
+                bed.pinned[tag as usize] = [
                     atoms.pos[i][0] as f64,
                     atoms.pos[i][1] as f64,
                     atoms.pos[i][2] as f64,
@@ -284,8 +285,8 @@ fn pin_bed_and_init_kinematics(
     if n_fixed > 0 {
         for i in 0..nlocal {
             let tag = atoms.tag[i];
-            if tag >= 1 && tag <= n_fixed {
-                let p = bed.pinned[(tag - 1) as usize];
+            if tag < n_fixed {
+                let p = bed.pinned[tag as usize];
                 atoms.pos[i][0] = p[0] as Real;
                 atoms.pos[i][1] = p[1] as Real;
                 atoms.pos[i][2] = p[2] as Real;
@@ -298,7 +299,7 @@ fn pin_bed_and_init_kinematics(
     if !tracker.initial_vel_applied && tracker.cfg.initial_vx != 0.0 {
         let vx0 = tracker.cfg.initial_vx as Real;
         for i in 0..nlocal {
-            if atoms.tag[i] > n_fixed {
+            if atoms.tag[i] >= n_fixed {
                 atoms.vel[i][0] = vx0;
             }
         }
@@ -420,7 +421,7 @@ fn record_spreading_diagnostics(
     let mut max_z = tracker.cfg.z_substrate;
 
     for i in 0..nlocal {
-        if atoms.tag[i] <= n_fixed {
+        if atoms.tag[i] < n_fixed {
             continue;
         }
         n_active += 1;
@@ -460,7 +461,7 @@ fn record_spreading_diagnostics(
             tracker.snap_count += 1;
             if let Some(writer) = tracker.snap_writer.as_mut() {
                 for i in 0..nlocal {
-                    if atoms.tag[i] <= n_fixed {
+                    if atoms.tag[i] < n_fixed {
                         continue;
                     }
                     writeln!(
