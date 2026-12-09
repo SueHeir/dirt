@@ -27,14 +27,24 @@
 //! - **Constant torque** (default) — `τ_r = μ_r |F_n| R*` opposing relative rolling
 //! - **SDS** (spring-dashpot-slider) — incremental rolling displacement with spring
 //!   stiffness, viscous damping, and Coulomb-style slider cap
+//! - **Type-C** (`rolling_model = "type_c"`) — Ai et al. (2011) elastic-plastic
+//!   spring-dashpot (EPSD) rolling resistance with derived stiffness
+//!   `k_r = 2.25 k_n μ_r² R*²` (or explicit `rolling_stiffness`), critical
+//!   viscous damping `C_r = η_r · 2√(I_r k_r)` active only in the elastic regime,
+//!   and Coulomb plastic cap `M_r^m = μ_r R* |F_n|`
 //!
 //! ## Twisting friction
 //! - **Constant torque** (default) — `τ_tw = μ_tw |F_n| R*` opposing relative twisting
 //! - **SDS** (spring-dashpot-slider) — incremental twist angle with spring, damping, cap
 //!
 //! ## Adhesion / cohesion
-//! - **JKR** — Johnson-Kendall-Roberts adhesion with extended interaction range beyond
-//!   geometric contact; pull-off force `F = 3/2 π γ R*`
+//! - **JKR (simplified)** (`adhesion_model = "jkr"`, default) — constant attractive
+//!   offset `F = 3/2 π γ R*` with extended interaction range
+//! - **JKR (full hysteretic)** (`adhesion_model = "jkr_full"`) — exact
+//!   Johnson-Kendall-Roberts (1971) contact-radius law `δ = a²/R* − √(2π w a / E*)`
+//!   and `F = 4 E* a³ / (3 R*) − √(8π w E* a³)` with hysteretic neck formation at
+//!   `δ = 0` (`F = −4/3 π w R*`), load-controlled pull-off `F_c = −3/2 π w R*`,
+//!   and displacement-controlled snap-off at `δ_s = −3 a_s² / R*` (`F_s = −5/6 π w R*`)
 //! - **DMT** — Derjaguin-Muller-Toporov adhesion with constant attractive force
 //!   `F = 2π γ R*` during contact only
 //! - **SJKR** — simplified cohesion proportional to contact area: `F = k_coh π δ R*`
@@ -67,8 +77,8 @@
 //! [dem]
 //! contact_model = "hertz"     # "hertz" (default), "hooke", or "mdr"
 //! tangential_model = "history" # "history", "linear_nohistory", "mindlin_rescale", "mindlin_rescale/force"
-//! adhesion_model = "jkr"      # "jkr" (default) or "dmt" (only when surface_energy > 0)
-//! rolling_model = "constant"  # "constant" (default) or "sds"
+//! adhesion_model = "jkr"      # "jkr" (default), "jkr_full", or "dmt" (only when surface_energy > 0)
+//! rolling_model = "constant"  # "constant" (default), "sds", or "type_c"
 //! twisting_model = "constant" # "constant" (default), "sds", or "marshall" (coeffs derived from tangential)
 //! ```
 //!

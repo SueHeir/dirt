@@ -2040,3 +2040,305 @@ fn willett_liquid_bridge_force_matches_closed_form_and_ruptures() {
         0.0
     );
 }
+
+#[test]
+fn jkr_full_analytical_landmarks_and_hertz_asymptote() {
+    let r_eff = 0.0005_f64;
+    let e_eff = 1.0e8_f64;
+    let w = 0.05_f64; // work of adhesion (J/m^2)
+    let pi = std::f64::consts::PI;
+
+    let a_s = jkr_snapoff_radius(r_eff, e_eff, w);
+    let delta_s = jkr_snapoff_overlap(r_eff, e_eff, w);
+    let f_c = jkr_pulloff_force(r_eff, w);
+    assert!((f_c - 1.5 * pi * w * r_eff).abs() < 1e-15);
+
+    // 1. Zero-load equilibrium: a0 = (9*pi*w*R*^2 / (2*E*))^(1/3), delta0 = a0^2 / (3*R*), F = 0
+    let a_0 = (9.0 * pi * w * r_eff * r_eff / (2.0 * e_eff)).cbrt();
+    let delta_0 = a_0 * a_0 / (3.0 * r_eff);
+    let (f_eq, a_eq) = jkr_normal_force(delta_0, r_eff, e_eff, w).unwrap();
+    assert!((a_eq - a_0).abs() / a_0 < 1e-13, "a_eq mismatch: {a_eq} vs {a_0}");
+    assert!(f_eq.abs() < 1e-13 * f_c, "F(delta_0) should be 0, got {f_eq}");
+
+    // 2. First touch (delta = 0): a1 = (2*pi*w*R*^2 / E*)^(1/3), F = -(4/3)*pi*w*R* = -(8/9)*F_c
+    let a_1 = (2.0 * pi * w * r_eff * r_eff / e_eff).cbrt();
+    let (f_touch, a_touch) = jkr_normal_force(0.0, r_eff, e_eff, w).unwrap();
+    let f_touch_exact = -(4.0 / 3.0) * pi * w * r_eff;
+    assert!((a_touch - a_1).abs() / a_1 < 1e-13);
+    assert!((f_touch - f_touch_exact).abs() / f_touch_exact.abs() < 1e-13);
+
+    // 3. Load-controlled pull-off maximum tension: a_c = a_0 / 4^(1/3), delta_c = -a_c^2 / (3*R*), F = -F_c
+    let a_c = (9.0 * pi * w * r_eff * r_eff / (8.0 * e_eff)).cbrt();
+    let delta_c = -a_c * a_c / (3.0 * r_eff);
+    let (f_pull, a_pull) = jkr_normal_force(delta_c, r_eff, e_eff, w).unwrap();
+    assert!((a_pull - a_c).abs() / a_c < 1e-13);
+    assert!((f_pull + f_c).abs() / f_c < 1e-13);
+
+    // 4. Displacement-controlled snap-off: delta = delta_s, a = a_s, F = -(5/6)*pi*w*R* = -(5/9)*F_c
+    let (f_snap, a_snap) = jkr_normal_force(delta_s, r_eff, e_eff, w).unwrap();
+    let f_snap_exact = -(5.0 / 6.0) * pi * w * r_eff;
+    assert!((a_snap - a_s).abs() / a_s < 1e-13);
+    assert!((f_snap - f_snap_exact).abs() / f_snap_exact.abs() < 1e-13);
+
+    // 5. Beyond snap-off: returns None
+    assert!(jkr_normal_force(delta_s * 1.001, r_eff, e_eff, w).is_none());
+
+    // 6. Verify exact inverse relation delta = a^2/R* - sqrt(2*pi*w*a/E*) across wide range
+    for frac in [-0.999, -0.5, 0.0, 0.5, 2.0, 10.0, 1000.0] {
+        let delta = frac * (-delta_s);
+        let (_, a) = jkr_normal_force(delta, r_eff, e_eff, w).unwrap();
+        let delta_check = a * a / r_eff - (2.0 * pi * w * a / e_eff).sqrt();
+        assert!(
+            (delta_check - delta).abs() <= 1e-12 * delta.abs().max(-delta_s),
+            "inverse check failed at frac={frac}: delta={delta}, check={delta_check}"
+        );
+    }
+
+    // 7. Large-overlap Hertz asymptote
+    let delta_large = 1e-4;
+    let (f_large, _) = jkr_normal_force(delta_large, r_eff, e_eff, w).unwrap();
+    let f_hertz = (4.0 / 3.0) * e_eff * r_eff.sqrt() * delta_large.powf(1.5);
+    assert!((f_large - f_hertz).abs() / f_hertz < 0.02);
+}
+
+#[test]
+fn jkr_full_hysteretic_contact_cycle() {
+    let radius = 0.001_f64;
+    let r_eff = 0.5 * radius;
+    let w = 0.2_f64;
+
+    let mut mt = MaterialTable::new();
+    mt.adhesion_model = "jkr_full".to_string();
+    mt.add(
+        Material::new("soft_cohesive", Elastic::new(1.0e7, 0.3, 1.0))
+            .with_friction(Friction {
+                sliding: 0.0,
+                rolling: 0.0,
+                twisting: 0.0,
+            })
+            .with_adhesion(Adhesion::SurfaceEnergy { energy: w }),
+    )
+    .unwrap();
+    mt.build_pair_tables();
+
+    let e_eff = mt.e_eff_ij[0][0];
+    let delta_s = jkr_snapoff_overlap(r_eff, e_eff, w);
+    let a_c = (9.0 * std::f64::consts::PI * w * r_eff * r_eff / (8.0 * e_eff)).cbrt();
+    let delta_c = -a_c * a_c / (3.0 * r_eff);
+    let f_c = jkr_pulloff_force(r_eff, w);
+
+    let mut atom = Atom::new();
+    let mut dem = DemAtom::new();
+    let mut hist = ContactHistoryStore::new();
+    atom.dt = 1e-7;
+    push_test_atom_with_history(&mut atom, &mut dem, &mut hist, 0, [0.0, 0.0, 0.0], radius);
+    push_test_atom_with_history(&mut atom, &mut dem, &mut hist, 1, [2.0 * radius, 0.0, 0.0], radius);
+    unsafe { atom.set_layout_unchecked(2, 0, 2) };
+
+    let mut neighbor = Neighbor::new();
+    neighbor.neighbor_offsets = vec![0, 1, 1];
+    neighbor.neighbor_indices = vec![1];
+    let mut registry = AtomDataRegistry::new();
+    registry.register_for_atoms(dem, &atom).unwrap();
+    registry.register_for_atoms(hist, &atom).unwrap();
+
+    let eval_at_delta = |atom: &mut Atom, registry: &AtomDataRegistry, delta: f64| -> f64 {
+        atom.pos[1][0] = (2.0 * radius - delta) as soil_core::Real;
+        atom.force[0] = [0.0; 3];
+        atom.force[1] = [0.0; 3];
+        contact_force_core(atom, &neighbor, registry, &mt, None, ForcePass::All);
+        // Normal points from 0 -> 1 (+x), so repulsive F_n > 0 pushes atom 0 in -x
+        // and attractive F_n < 0 pulls atom 0 in +x. Return signed F_n = -force[0][0].
+        -(atom.force[0][0] as f64)
+    };
+
+    // 1. Approach in gap (delta_s < delta < 0, no neck yet): force must be 0
+    let f_approach = eval_at_delta(&mut atom, &registry, 0.5 * delta_s);
+    assert_eq!(f_approach, 0.0, "Approaching spheres must not attract before touch");
+
+    // 2. First touch (delta = 0): neck forms, force jumps to -(4/3)*pi*w*R*
+    let f_touch = eval_at_delta(&mut atom, &registry, 0.0);
+    let expected_touch = -(4.0 / 3.0) * std::f64::consts::PI * w * r_eff;
+    assert!(
+        (f_touch - expected_touch).abs() / expected_touch.abs() < 1e-12,
+        "Touch force mismatch: {f_touch} vs {expected_touch}"
+    );
+
+    // 3. Pull back into tension at delta = delta_c: neck persists, peak tension -F_c
+    let f_pull = eval_at_delta(&mut atom, &registry, delta_c);
+    assert!(
+        (f_pull + f_c).abs() / f_c < 1e-12,
+        "Pull-off force mismatch: {f_pull} vs -{f_c}"
+    );
+
+    // 4. Pull just before snap-off: neck still active, force ~ -(5/6)*pi*w*R*
+    let f_pre_snap = eval_at_delta(&mut atom, &registry, 0.999 * delta_s);
+    let expected_snap = -(5.0 / 6.0) * std::f64::consts::PI * w * r_eff;
+    assert!(
+        (f_pre_snap - expected_snap).abs() / expected_snap.abs() < 0.05,
+        "Pre-snap force mismatch: {f_pre_snap} vs {expected_snap}"
+    );
+
+    // 5. Pull beyond snap-off: neck breaks, force = 0
+    let f_post_snap = eval_at_delta(&mut atom, &registry, 1.02 * delta_s);
+    assert_eq!(f_post_snap, 0.0, "Post-snap force must be 0");
+
+    // 6. Re-approach back to delta_c without touching: hysteresis means force stays 0
+    let f_reapproach = eval_at_delta(&mut atom, &registry, delta_c);
+    assert_eq!(
+        f_reapproach, 0.0,
+        "After snap-off, re-approaching in gap must stay 0 until delta >= 0"
+    );
+}
+
+#[test]
+fn type_c_rolling_torque_elastic_and_plastic_regimes() {
+    let n = [1.0, 0.0, 0.0];
+    let roll_omega = [0.0, 0.0, 2.0]; // rad/s in tangent plane
+    let dt = 1e-5_f64;
+    let mu_r = 0.1_f64;
+    let r_eff = 0.001_f64;
+    let f_n = 10.0_f64;
+    let k_n = 1.0e6_f64;
+    let eta_r = 0.5_f64;
+    let i_r = 1.0e-8_f64;
+
+    // Derived Ai et al. (2011) Eq. 20 stiffness: k_r = 2.25 * k_n * mu_r^2 * r_eff^2
+    let k_r_expected = 2.25 * k_n * mu_r * mu_r * r_eff * r_eff;
+    let c_r_expected = eta_r * 2.0 * (i_r * k_r_expected).sqrt();
+    let m_max = mu_r * r_eff * f_n;
+
+    // Step 1: elastic regime (small wind-up, well below plastic limit)
+    let (tau1, mk1) = type_c_rolling_torque(
+        [0.0; 3],
+        n,
+        roll_omega,
+        dt,
+        mu_r,
+        r_eff,
+        f_n,
+        k_n,
+        0.0,
+        eta_r,
+        i_r,
+    );
+    let expected_mk1 = -k_r_expected * roll_omega[2] * dt;
+    let expected_tau1 = expected_mk1 - c_r_expected * roll_omega[2];
+    assert!((mk1[2] - expected_mk1).abs() < 1e-18);
+    assert!((tau1[2] - expected_tau1).abs() < 1e-18);
+
+    // Step 2: drive into plastic (saturated) regime via large omega*dt
+    let (tau_sat, mk_sat) = type_c_rolling_torque(
+        mk1,
+        n,
+        [0.0, 0.0, 1.0e5],
+        dt,
+        mu_r,
+        r_eff,
+        f_n,
+        k_n,
+        0.0,
+        eta_r,
+        i_r,
+    );
+    // In plastic regime, spring is capped at M_r^m AND viscous damping is 0 (f = 0)
+    assert!((mk_sat[2] + m_max).abs() / m_max < 1e-14);
+    assert!((tau_sat[2] + m_max).abs() / m_max < 1e-14);
+
+    // Step 3: normal component of previous spring is projected out
+    let (_, mk_proj) = type_c_rolling_torque(
+        [123.0, 0.0, 0.0], // purely along normal
+        n,
+        [0.0, 0.0, 0.0],
+        dt,
+        mu_r,
+        r_eff,
+        f_n,
+        k_n,
+        0.0,
+        eta_r,
+        i_r,
+    );
+    assert!(mk_proj[0].abs() < 1e-15 && mk_proj[1].abs() < 1e-15 && mk_proj[2].abs() < 1e-15);
+}
+
+#[test]
+fn type_c_rolling_integrated_contact_hertz_and_hooke() {
+    for contact_model in ["hertz", "hooke"] {
+        let radius = 0.002_f64;
+        let r_eff = 0.5 * radius;
+        let mu_r = 0.1_f64;
+        let eta_r = 0.3_f64;
+        let dt = 1e-5_f64;
+
+        let mut mt = MaterialTable::new();
+        mt.contact_model = contact_model.to_string();
+        mt.rolling_model = "type_c".to_string();
+        mt.add(
+            Material::new("grain", Elastic::new(1.0e8, 0.3, 1.0).with_hooke_stiffness(1.0e5, 5.0e4))
+                .with_friction(Friction {
+                    sliding: 0.0,
+                    rolling: mu_r,
+                    twisting: 0.0,
+                })
+                .with_rolling(Rolling::Sds {
+                    stiffness: 0.0, // derive k_r = 2.25 * k_n * mu_r^2 * r_eff^2
+                    damping: eta_r,
+                }),
+        )
+        .unwrap();
+        mt.build_pair_tables();
+
+        let mut atom = Atom::new();
+        let mut dem = DemAtom::new();
+        let mut hist = ContactHistoryStore::new();
+        atom.dt = dt;
+        let delta = 1e-5_f64;
+        push_test_atom_with_history(&mut atom, &mut dem, &mut hist, 0, [0.0, 0.0, 0.0], radius);
+        push_test_atom_with_history(
+            &mut atom,
+            &mut dem,
+            &mut hist,
+            1,
+            [2.0 * radius - delta, 0.0, 0.0],
+            radius,
+        );
+        dem.omega[0] = [0.0, 0.0, 1.0];
+        dem.omega[1] = [0.0, 0.0, 0.0];
+        unsafe { atom.set_layout_unchecked(2, 0, 2) };
+
+        let mut neighbor = Neighbor::new();
+        neighbor.neighbor_offsets = vec![0, 1, 1];
+        neighbor.neighbor_indices = vec![1];
+        let mut registry = AtomDataRegistry::new();
+        registry.register_for_atoms(dem, &atom).unwrap();
+        registry.register_for_atoms(hist, &atom).unwrap();
+
+        let mut app = App::new();
+        app.add_resource(atom);
+        app.add_resource(neighbor);
+        app.add_resource(registry);
+        app.add_resource(mt);
+        app.add_plugins(HertzMindlinContactPlugin);
+        app.organize_systems();
+        app.run();
+
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let dem = reg.expect::<DemAtom>("test");
+        let atom = app.get_resource_ref::<Atom>().unwrap();
+        let f_n = (atom.force[0][0] as f64).abs();
+        let m_max = mu_r * r_eff * f_n;
+
+        // Newton's 3rd law for rolling torque
+        assert!(
+            (dem.torque[0][2] + dem.torque[1][2]).abs() < 1e-15,
+            "{contact_model}: rolling torque not equal and opposite"
+        );
+        // Opposes positive omega_0z
+        assert!(
+            dem.torque[0][2] < 0.0 && dem.torque[0][2].abs() <= m_max * (1.0 + 1e-12),
+            "{contact_model}: torque {} out of range (m_max={m_max})",
+            dem.torque[0][2]
+        );
+    }
+}

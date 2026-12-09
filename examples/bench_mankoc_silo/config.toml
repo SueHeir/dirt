@@ -1,0 +1,114 @@
+# bench_mankoc_silo — representative R = D0/dp = 10 flat-bottom 2D silo
+# replicating Mankoc et al. (2007), Granular Matter 9(6):407-414 (arXiv:0707.4550).
+#
+# Full sweep across R = 1.5..100 is driven by sweep.py.
+
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = 0.0
+x_high = 0.20
+y_low = 0.0
+y_high = 0.004
+z_low = 0.0
+z_high = 0.45
+boundary_x = "fixed"
+boundary_y = "fixed"
+boundary_z = "fixed"
+
+[neighbor]
+skin_fraction = 1.2
+bin_size = 0.009
+
+[gravity]
+gz = -9.81
+
+[dem]
+contact_model = "hertz"
+rolling_model = "type_c"
+
+[[dem.materials]]
+name = "grain"
+youngs_mod = 5.0e7
+poisson_ratio = 0.3
+restitution = 0.5
+friction = 0.5
+rolling_friction = 0.02
+rolling_damping = 0.3
+
+[[particles.insert]]
+source = "file"
+file = "examples/bench_mankoc_silo/data/particles_default.csv"
+format = "csv"
+material = "grain"
+radius = 0.002
+density = 2500.0
+
+# Left vertical silo wall (x = 0.0)
+[[wall]]
+point_x = 0.0
+normal_x = 1.0
+material = "grain"
+
+# Right vertical silo wall (x = L = 0.20)
+[[wall]]
+point_x = 0.20
+normal_x = -1.0
+material = "grain"
+
+# Flat bottom left plate: x in [0, x_L - 0.5*dp] = [0, 0.078]
+[[wall]]
+point_z = 0.05
+normal_z = 1.0
+material = "grain"
+bound_x_low = 0.0
+bound_x_high = 0.078
+
+# Flat bottom right plate: x in [x_R + 0.5*dp, L] = [0.122, 0.20]
+[[wall]]
+point_z = 0.05
+normal_z = 1.0
+material = "grain"
+bound_x_low = 0.122
+bound_x_high = 0.20
+
+# Removable blocker sealing the orifice during settling
+[[wall]]
+point_z = 0.05
+normal_z = 1.0
+material = "grain"
+name = "blocker"
+bound_x_low = 0.078
+bound_x_high = 0.122
+
+[mankoc_silo]
+orifice_z = 0.048
+recirculate_z = 0.036
+recirculate = true
+silo_width = 0.20
+orifice_width = 0.040
+dp = 0.004
+z_floor = 0.05
+y_plane = 0.002
+sample_interval = 1000
+unjam_stall_steps = 0
+unjam_vz = 0.35
+lip_tags = [1, 2]
+
+[output]
+dir = "examples/bench_mankoc_silo"
+
+[[run]]
+name = "filling"
+steps = 15000
+thermo = 5000
+dt = 2.0e-5
+
+[[run]]
+name = "flowing"
+steps = 25000
+thermo = 5000
+dt = 2.0e-5
