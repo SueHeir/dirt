@@ -1,0 +1,176 @@
+# bench_lpbf_recoating — representative 1:1 Escano et al. (2018) 67 um 316L
+# metal LPBF powder-bed recoating case (v_blade = 11.5 mm/s, 1 mm graphite channel).
+#
+# Full Escano (67 um + 23 um + Fig. 8 boundary friction) and NIST PST
+# (D50 = 38.4 um, 60 mm/s, 40 um & 100 um gaps) campaign is driven by sweep.py.
+
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = 0.0
+x_high = 0.0050
+y_low = 0.0
+y_high = 0.0010
+z_low = 0.0
+z_high = 0.0025
+boundary_x = "fixed"
+boundary_y = "fixed"
+boundary_z = "fixed"
+
+[neighbor]
+skin_fraction = 1.3
+bin_size = 0.00018
+
+[gravity]
+gz = -9.81
+
+[dem]
+contact_model = "hertz"
+adhesion_model = "jkr_full"
+rolling_model = "type_c"
+
+# 316L stainless steel gas-atomized powder (Escano et al. 2018)
+# E_DEM softened to 1.0e7 Pa (max overlap < 0.7%); JKR surface_energy = 1.0e-4 J/m^2
+# gives Bond number Bo_g ~ 0.64 at d=67 um and Bo_g ~ 5.4 at d=23 um.
+[[dem.materials]]
+name = "steel316L"
+youngs_mod = 1.0e7
+poisson_ratio = 0.30
+restitution = 0.50
+friction = 0.50
+rolling_friction = 0.05
+rolling_damping = 0.30
+surface_energy = 1.0e-4
+
+# Aluminum 6061 substrate & flat-front wiper blade.
+# Geometric mixing sqrt(0.50 * 0.125) = 0.25 matches Escano Fig. 8 (mu_Al = 0.25).
+[[dem.materials]]
+name = "aluminum"
+youngs_mod = 1.0e7
+poisson_ratio = 0.33
+restitution = 0.50
+friction = 0.125
+rolling_friction = 0.02
+rolling_damping = 0.30
+surface_energy = 0.0
+
+# High-density graphite side confinement walls.
+# Geometric mixing sqrt(0.50 * 0.0648) = 0.18 matches Escano Fig. 8 (mu_gr = 0.18).
+[[dem.materials]]
+name = "graphite"
+youngs_mod = 1.0e7
+poisson_ratio = 0.25
+restitution = 0.50
+friction = 0.0648
+rolling_friction = 0.02
+rolling_damping = 0.30
+surface_energy = 0.0
+
+[[particles.insert]]
+source = "file"
+file = "examples/bench_lpbf_recoating/data/particles_escano67.csv"
+format = "csv"
+material = "steel316L"
+radius = 3.35e-5
+density = 7990.0
+columns = { x = 0, y = 1, z = 2, radius = 3 }
+
+# Aluminum substrate (z = 0)
+[[wall]]
+point_z = 0.0
+normal_z = 1.0
+material = "aluminum"
+name = "substrate"
+
+# High-density graphite confinement walls (y = 0, y = 1.0 mm)
+[[wall]]
+point_y = 0.0
+normal_y = 1.0
+material = "graphite"
+name = "wall_ymin"
+
+[[wall]]
+point_y = 0.0010
+normal_y = -1.0
+material = "graphite"
+name = "wall_ymax"
+
+# Left and right container boundaries
+[[wall]]
+point_x = 0.0
+normal_x = 1.0
+material = "graphite"
+name = "wall_xmin"
+
+[[wall]]
+point_x = 0.0050
+normal_x = -1.0
+material = "graphite"
+name = "wall_xmax"
+
+# Temporary front dam holding initial powder charge during settling
+[[wall]]
+point_x = 0.0021
+normal_x = -1.0
+material = "graphite"
+name = "front_dam"
+
+# Rigid flat-front aluminum recoater blade (front face, bottom face, C1 leading edge)
+[[wall]]
+point_x = 0.0006
+normal_x = 1.0
+material = "aluminum"
+name = "blade_front"
+bound_x_low = 0.0006
+bound_x_high = 0.0009
+bound_z_low = 0.00015
+
+[[wall]]
+point_z = 0.00012
+normal_z = -1.0
+material = "aluminum"
+name = "blade_bottom"
+bound_x_low = 0.0002
+bound_x_high = 0.00057
+bound_z_high = 0.00012
+
+[[wall]]
+type = "cylinder"
+axis = "y"
+center = [0.00057, 0.00015]
+radius = 0.00003
+inside = false
+material = "aluminum"
+name = "blade_edge"
+
+[lpbf_recoating]
+blade_x_start = 0.0006
+blade_speed = 0.0115
+gap_height = 0.00012
+blade_thickness = 0.0004
+edge_radius = 0.00003
+z_substrate = 0.0
+n_fixed_bed = 0
+d_mean = 6.7e-5
+sample_interval = 1000
+snapshot_stride = 10
+settle_damper_gamma = 120.0
+settle_damper_steps = 20000
+
+[output]
+dir = "examples/bench_lpbf_recoating"
+
+[[run]]
+name = "settling"
+steps = 40000
+thermo = 10000
+dt = 5.0e-7
+
+[[run]]
+name = "spreading"
+steps = 400000
+thermo = 20000
+dt = 5.0e-7
