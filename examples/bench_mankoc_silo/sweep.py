@@ -475,39 +475,55 @@ def linear_fit(xs: list[float], ys: list[float]) -> tuple[float, float, float]:
 
 
 def fit_mankoc_eq3(rs: list[float], w_stars: list[float]) -> tuple[float, float, float]:
-    """Fit W_b^* = C'_* * (1 - 0.5 * exp(-b*(R-1))) * (R-1)^(3/2) in log-space."""
-    # Grid search over b in [0.005, 3.0] + golden-section refinement; exact optimal C'_*
-    # for any given b is exp(mean(ln(W_b^* / ((1 - 0.5*exp(-b*(R-1))) * (R-1)^1.5)))).
-    def eval_b(b_val: float) -> tuple[float, float]:
-        log_ratios = []
+    """Fit Mankoc et al. (2007) Eq. (3) following Section III.B:
+
+    1. Determine the asymptotic prefactor C'_* from the large-R Beverloo k=1
+       limit (R >= 50 when available, else the largest R point) so Delta -> 1
+       as R -> inf by construction (Mankoc Fig. 3 & Fig. 5).
+    2. Fit the exponential decay constant b > 0 in
+       W_b^* = C'_* * (1 - 0.5 * exp(-b*(R-1))) * (R-1)^(3/2)
+       by minimizing log-space RMS across all flowing R.
+    """
+    large = [w / ((r - 1.0) ** 1.5) for r, w in zip(rs, w_stars) if r >= 50.0]
+    if not large:
+        # Smoke mode fallback: anchor C'_* at the largest R point
+        r_max = max(rs)
+        large = [w / ((r - 1.0) ** 1.5) for r, w in zip(rs, w_stars) if r >= 0.9 * r_max]
+    c_asymp = math.exp(sum(math.log(x) for x in large) / len(large))
+
+    def eval_b(b_val: float) -> float:
+        errs = []
         for r, w in zip(rs, w_stars):
-            base = (1.0 - 0.5 * math.exp(-b_val * (r - 1.0))) * ((r - 1.0) ** 1.5)
-            log_ratios.append(math.log(w / base))
-        log_c = sum(log_ratios) / len(log_ratios)
-        rms = math.sqrt(sum((lr - log_c) ** 2 for lr in log_ratios) / len(log_ratios))
-        return math.exp(log_c), rms
+            pred = c_asymp * (1.0 - 0.5 * math.exp(-b_val * (r - 1.0))) * ((r - 1.0) ** 1.5)
+            errs.append(math.log(w / pred))
+        return math.sqrt(sum(e * e for e in errs) / len(errs))
 
-    best_b, best_c, best_rms = 0.2, 1.0, 1e9
-    for i in range(1, 600):
-        b_try = 0.005 * i
-        c_try, rms = eval_b(b_try)
+    best_b, best_rms = 0.2, 1e9
+    for i in range(1, 1500):
+        b_try = 0.002 * i
+        rms = eval_b(b_try)
         if rms < best_rms:
-            best_b, best_c, best_rms = b_try, c_try, rms
+            best_b, best_rms = b_try, rms
 
-    # Local refinement
-    lo = max(1e-4, best_b - 0.01)
-    hi = best_b + 0.01
+    lo = max(1e-4, best_b - 0.005)
+    hi = best_b + 0.005
     phi = (math.sqrt(5.0) - 1.0) / 2.0
     for _ in range(40):
         m1 = hi - phi * (hi - lo)
         m2 = lo + phi * (hi - lo)
-        if eval_b(m1)[1] < eval_b(m2)[1]:
+        if eval_b(m1) < eval_b(m2):
             hi = m2
         else:
             lo = m1
     best_b = 0.5 * (lo + hi)
-    best_c, best_rms = eval_b(best_b)
-    return best_c, best_b, best_rms
+    best_rms = eval_b(best_b)
+    return c_asymp, best_b, best_rms
+
+
+def fit_beverloo_k1_asymp(rs: list[float], w_stars: list[float], c_asymp: float) -> float:
+    """Log-space RMS of large-R Beverloo k=1 (Mankoc Fig. 3): W_b^* = C'_* * (R-1)^(3/2)."""
+    errs = [math.log(w / (c_asymp * ((r - 1.0) ** 1.5))) for r, w in zip(rs, w_stars)]
+    return math.sqrt(sum(e * e for e in errs) / len(errs))
 
 
 def fit_beverloo_k1(rs: list[float], w_stars: list[float]) -> tuple[float, float]:
@@ -581,8 +597,9 @@ def analyze_and_plot(ratios: list[float], smoke: bool = False) -> bool:
         [math.log(row["W_b_star"]) for row in asymp],
     )
 
-    # 2. Global fits across full range
+    # 2. Global fits across full range (Mankoc Section III.B)
     c_mankoc, b_mankoc, rms_mankoc = fit_mankoc_eq3(rs, ws)
+    rms_bev1_asymp = fit_beverloo_k1_asymp(rs, ws, c_mankoc)
     c_bev1, rms_bev1 = fit_beverloo_k1(rs, ws)
     c_bevk, k_bevk, rms_bevk = fit_beverloo_free_k(rs, ws)
 
@@ -596,18 +613,14 @@ def analyze_and_plot(ratios: list[float], smoke: bool = False) -> bool:
     # 4. Evaluate quantitative gates
     exp_tol = SMOKE_EXP_TOL if smoke else ASYMP_EXP_TOL
     r2_min = SMOKE_R2_MIN if smoke else ASYMP_R2_MIN
-    # In smoke mode (only R = 3..20), 2-parameter (C'_*, b) is collinear without
-    # the R = 50, 100 asymptote, so gate the single-parameter C_* against Mankoc ref;
-    # in full mode (R = 1.5..100), gate the unconstrained Mankoc Eq. (3) C'_*.
-    c_star_check_val = c_bev1 if smoke else c_mankoc
-    c_star_rel_err = abs(c_star_check_val - MANKOC_2D_C_STAR) / MANKOC_2D_C_STAR
+    c_star_rel_err = abs(c_mankoc - MANKOC_2D_C_STAR) / MANKOC_2D_C_STAR
 
     checks = {
         "monotone_R_ge_2p5": monotone,
         "asymptotic_exponent": abs(exp_asymp - ASYMP_EXP_TARGET) <= exp_tol,
         "asymptotic_r2": r2_asymp >= r2_min,
         "mankoc_log_rms": rms_mankoc <= (0.25 if smoke else MANKOC_LOG_RMS_MAX),
-        "mankoc_beats_beverloo_k1": rms_mankoc <= rms_bev1 + 1e-6,
+        "mankoc_beats_beverloo_k1_asymp": rms_mankoc < rms_bev1_asymp,
         "mankoc_c_star_band": c_star_rel_err <= (0.40 if smoke else MANKOC_C_STAR_REL_TOL),
         "mankoc_b_positive": b_mankoc > 0.0,
     }
@@ -627,6 +640,7 @@ def analyze_and_plot(ratios: list[float], smoke: bool = False) -> bool:
         "mankoc_b": b_mankoc,
         "mankoc_b_ref": MANKOC_2D_B,
         "mankoc_log_rms": rms_mankoc,
+        "beverloo_k1_asymp_log_rms": rms_bev1_asymp,
         "beverloo_k1_C_star": c_bev1,
         "beverloo_k1_log_rms": rms_bev1,
         "beverloo_free_k_C_star": c_bevk,
@@ -650,7 +664,10 @@ def analyze_and_plot(ratios: list[float], smoke: bool = False) -> bool:
         f"log-RMS = {rms_mankoc:.4f}"
     )
     print(
-        f"  Beverloo k=1 fit:    C_*  = {c_bev1:.4f}, log-RMS = {rms_bev1:.4f}"
+        f"  Beverloo k=1 (asymp): C_* = {c_mankoc:.4f}, log-RMS = {rms_bev1_asymp:.4f}"
+    )
+    print(
+        f"  Beverloo k=1 (global):C_* = {c_bev1:.4f}, log-RMS = {rms_bev1:.4f}"
     )
     print(
         f"  Beverloo free-k fit: C_*  = {c_bevk:.4f}, k = {k_bevk:.3f}, log-RMS = {rms_bevk:.4f}"

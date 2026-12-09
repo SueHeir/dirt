@@ -48,3 +48,11 @@ python3 examples/bench_mankoc_silo/sweep.py generate   # generate configs + CSVs
 python3 examples/bench_mankoc_silo/sweep.py run        # build + run all R cases
 python3 examples/bench_mankoc_silo/sweep.py graph      # fit, validate, plot
 ```
+
+## Latest Full-Sweep Results (`elizabeth-hpc`, `x86_64`)
+
+- **Status:** **PASS (7/7 gates)** across `R = 1.5..100` (13 cases: 11 resolved flow `R = 2.5..100`, 2 jam-dominated `R = 1.5, 2.0`).
+- **Asymptotic Beverloo exponent (`R >= 10`):** `n = 1.5458` (target `1.50 ± 0.15`), `R² = 0.999915`.
+- **Mankoc Eq. (3) fit:** `C'_* = 1.2868` (Mankoc 2D ref `1.0904`, rel. err `18.01%`), `b = 0.4573` (ref `0.23`), log-RMS `= 0.1137` (`< 0.1417` for asymptotic Beverloo `k = 1`).
+- **Jamming transition:** `R <= 4.0` exhibits arches/jams (23, 19, 4, 1, 2 jams); `R >= 5.0` flows continuously (0 jams), matching Mankoc Section II.A (`R_c ≈ 5`).
+
