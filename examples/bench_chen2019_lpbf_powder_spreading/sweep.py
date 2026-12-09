@@ -700,6 +700,23 @@ def evaluate_gates(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
             verdict="INFO",
         )
 
+    # INFO: setup-v2 heap audit. main.rs places the ROI past the toe of the
+    # resting heap; if the toe lies beyond the domain budget the ROI is clamped
+    # and powder is already inside it when the blade starts, i.e. the blade does
+    # not spread from a heap over a clean plate there (see README "Setup v2").
+    v2 = [r for r in results.values() if "roi_clamped" in r]
+    if v2:
+        n_cl = sum(1 for r in v2 if r["roi_clamped"])
+        pre = [r["n_in_roi_at_blade_start"] / max(r.get("n_particles_total", 1), 1) * 100.0 for r in v2]
+        add_gate(
+            "Heap at rest behind the ROI at blade start (setup v2) [diagnostic]",
+            None,
+            f"ROI clamped in {n_cl}/{len(v2)} cases; powder already in ROI at blade start "
+            f"min/mean/max = {min(pre):.0f}/{sum(pre)/len(pre):.0f}/{max(pre):.0f}% of final in-domain count",
+            "informational; 0 clamped and ~0% pre-ROI powder would mean the blade meets a resting heap over a clean plate",
+            verdict="INFO",
+        )
+
     # Gate 5: Recoater speed sweep trend (V = 50..200 mm/s)
     spd_map = [
         (50, "speed_sa2_h140_v50"),
@@ -763,6 +780,7 @@ def write_summary_tables(results: dict[str, dict[str, Any]], validation: dict[st
         "surface_z_mean_um", "surface_rq_um", "void_area_fraction",
         "nmfr_mean", "n_particles_total", "n_particles_roi", "n_pile_remaining",
         "max_overlap_ratio", "particles_retained_pct",
+        "toe_x_mm", "roi_x_low_mm", "roi_x_high_mm", "n_in_roi_at_blade_start", "roi_clamped",
     ]
     with csv_path.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
@@ -944,6 +962,32 @@ def generate_plots(results: dict[str, dict[str, Any]]) -> None:
     plt.close(fig)
 
 
+SENS_DIR = BENCH_DIR / "sensitivity"
+SENS_FIELDS = [
+    "packing_density_pct", "enclosure_cv", "n_particles_total", "n_particles_roi",
+    "n_pile_remaining", "toe_x_mm", "roi_x_low_mm", "n_in_roi_at_blade_start", "roi_clamped",
+]
+
+
+def summarize_sensitivity() -> list[dict[str, Any]]:
+    """Ungated sensitivity runs in sensitivity/<id>/ (configs that depart from
+    Chen 2019 on purpose, e.g. added rolling resistance). Written to
+    results/sensitivity.json; the committed copy is kept when outputs are absent."""
+    rows = []
+    for spath in sorted(SENS_DIR.glob("*/out/summary.json")):
+        d = json.loads(spath.read_text())
+        row = {"case_id": spath.parent.parent.name}
+        row.update({k: d[k] for k in SENS_FIELDS if k in d})
+        rows.append(row)
+    out = DATA_DIR / "sensitivity.json"
+    if rows:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(rows, indent=2) + "\n")
+    elif out.exists():
+        rows = json.loads(out.read_text())
+    return rows
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Chen et al. (2019) LPBF powder-spreading benchmark driver.")
     parser.add_argument("--generate-only", action="store_true", help="Generate all case TOMLs and exit.")
@@ -982,6 +1026,12 @@ def main() -> int:
     write_summary_tables(results, validation)
     if results:
         generate_plots(results)
+
+    sens = summarize_sensitivity()
+    if sens:
+        print("\n=== Sensitivity (NOT Chen's model; not gated) ===")
+        for r in sens:
+            print(f"  {r['case_id']}: " + ", ".join(f"{k}={r[k]}" for k in SENS_FIELDS if k in r))
 
     print(f"\n=== Validation Summary ({validation['n_cases_completed']}/{len(all_c)} cases) ===")
     for g in validation["gates"]:
