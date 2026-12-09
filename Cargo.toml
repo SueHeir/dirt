@@ -328,3 +328,7 @@ path = "examples/bench_lammps_head_to_head/main.rs"
 [[example]]
 name = "bench_lpbf_recoating"
 path = "examples/bench_lpbf_recoating/main.rs"
+
+[[example]]
+name = "bench_obermayr2011_blade"
+path = "examples/bench_obermayr2011_blade/main.rs"

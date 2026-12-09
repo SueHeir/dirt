@@ -1,0 +1,34 @@
+# Exact vector-extracted reference data from:
+# M. Obermayr, K. Dressler, C. Vrettos, P. Eberhard (2011),
+# "Prediction of draft forces in cohesionless soil with the Discrete Element Method",
+# Journal of Terramechanics 48(5):347-358, doi:10.1016/j.jterra.2011.08.003.
+#
+# Extracted directly from PDF vector graphics of Figs. 13 & 14 (steel balls)
+# and Figs. 17 & 18 (round washed gravel), cross-checked between width-series
+# and depth-series plots to 0.01 N.
+# Columns:
+#   material: steel_balls | round_gravel
+#   w_mm: blade width (mm)
+#   z_mm: cutting depth (mm)
+#   h0_meas_n: experimental linear-fit intercept H0 (N)
+#   h0_obermayr_sim_n: Obermayr et al. (2011) Pasimodo DEM H0 (N)
+#   h0_mckyes_n: McKyes empirical formula H0 (N), blank for gravel where not plotted in Figs 17-18
+material,w_mm,z_mm,h0_meas_n,h0_obermayr_sim_n,h0_mckyes_n
+steel_balls,50,20,4.14,2.54,1.91
+steel_balls,100,20,6.51,5.02,3.71
+steel_balls,200,20,7.76,8.88,7.41
+steel_balls,50,40,10.71,9.47,7.41
+steel_balls,100,40,15.39,16.22,14.80
+steel_balls,200,40,30.26,29.38,29.60
+steel_balls,50,60,20.38,20.13,17.00
+steel_balls,100,60,34.35,36.35,33.30
+steel_balls,200,60,61.40,63.79,66.50
+round_gravel,50,20,5.20,4.70,
+round_gravel,100,20,8.80,6.97,
+round_gravel,200,20,18.65,15.37,
+round_gravel,50,40,16.31,12.96,
+round_gravel,100,40,17.91,18.45,
+round_gravel,200,40,32.46,30.52,
+round_gravel,50,60,24.06,23.68,
+round_gravel,100,60,34.91,34.59,
+round_gravel,200,60,63.75,61.80,
