@@ -91,6 +91,13 @@ ALL_CASES = [
 # a dam-break runout far below the repose angle; see README "Initial heap".)
 HEAP_FRONT_SLOPE_DEG = 80.0
 
+# Sensitivity-only variants of escano_67um (same packing). They show which
+# uncalibrated contact parameter moves the repose angle; they are NOT gated.
+SENSITIVITY_CASES = {
+    "escano_67um_mur020": {"rolling_friction": 0.20, "surface_energy": 1.0e-4},
+    "escano_67um_gamma1e3": {"rolling_friction": 0.05, "surface_energy": 1.0e-3},
+}
+
 SMOKE_CASES = [
     "escano_fig8_al",
     "escano_fig8_gr",
@@ -339,9 +346,17 @@ dt = 5.0e-7
     (cdir / "config.toml").write_text(toml_text)
 
 
-def generate_escano_67um() -> None:
-    """1:1 full-width (1.0 mm graphite channel) Escano et al. (2018) 67 um 316L."""
-    cdir = CASES_DIR / "escano_67um"
+def generate_escano_67um(
+    case_name: str = "escano_67um",
+    rolling_friction: float = 0.05,
+    surface_energy: float = 1.0e-4,
+) -> None:
+    """1:1 full-width (1.0 mm graphite channel) Escano et al. (2018) 67 um 316L.
+
+    `rolling_friction` / `surface_energy` overrides exist only for the
+    SENSITIVITY_CASES (same packing seed); they are not used by any gate.
+    """
+    cdir = CASES_DIR / case_name
     (cdir / "data").mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(2018067)
 
@@ -359,7 +374,8 @@ def generate_escano_67um() -> None:
     csv_path = cdir / "data" / "particles.csv"
     write_particles_csv(csv_path, particles)
     # Also write the default config's particle file so `cargo run --example bench_lpbf_recoating` works
-    write_particles_csv(BENCH_DIR / "data" / "particles_escano67.csv", particles)
+    if case_name == "escano_67um":
+        write_particles_csv(BENCH_DIR / "data" / "particles_escano67.csv", particles)
 
     d_arr = np.array([2.0 * p[3] for p in particles])
     d_vol = float(np.sum(d_arr ** 4) / np.sum(d_arr ** 3)) * 1e6
@@ -368,7 +384,7 @@ def generate_escano_67um() -> None:
     rel_csv = csv_path.relative_to(REPO_ROOT)
     rel_out = cdir.relative_to(REPO_ROOT)
 
-    toml_text = f"""# escano_67um — 1:1 Escano et al. (2018) 67 um 316L (1.0 mm graphite channel, 11.5 mm/s)
+    toml_text = f"""# {case_name} — 1:1 Escano et al. (2018) 67 um 316L (1.0 mm graphite channel, 11.5 mm/s)
 [comm]
 processors_x = 1
 processors_y = 1
@@ -403,9 +419,9 @@ youngs_mod = 1.0e7
 poisson_ratio = 0.30
 restitution = 0.50
 friction = 0.50
-rolling_friction = 0.05
+rolling_friction = {rolling_friction}
 rolling_damping = 0.30
-surface_energy = 1.0e-4
+surface_energy = {surface_energy:.3e}
 
 [[dem.materials]]
 name = "aluminum"
@@ -919,6 +935,9 @@ def generate_all(cases: list[str]) -> None:
         generate_fig8_case("escano_fig8_gr", "graphite", 0.0648)
     if "escano_67um" in cases:
         generate_escano_67um()
+    for name, kw in SENSITIVITY_CASES.items():
+        if name in cases:
+            generate_escano_67um(name, **kw)
     if "escano_23um" in cases:
         generate_escano_23um()
     if "nist_pst_40um" in cases:
@@ -1050,6 +1069,7 @@ def analyze_escano_heap(
     gap_height: float,
     t_steady_min: float,
     t_steady_max: float,
+    v_blade: float = 0.0115,
 ) -> dict[str, Any]:
     """Compute Escano et al. (2018) dynamic AoR, Ra, slope speed, and cluster/wavefront speed."""
     snaps = load_snapshots(case_name)
@@ -1061,6 +1081,8 @@ def analyze_escano_heap(
     ra_vals: list[float] = []
     slope_speeds_snap: list[float] = []
     cluster_speeds_snap: list[float] = []
+    comoving_frac: list[float] = []
+    median_vx_ratio: list[float] = []
     rep_snap: dict[str, Any] | None = None
 
     bin_w = 1.4 * d_mean
@@ -1088,6 +1110,9 @@ def analyze_escano_heap(
         rf = r[front]
         vxf = vx[front]
         vzf = vz[front]
+        # "Sled" diagnostic: how much of the charge simply rides with the blade.
+        comoving_frac.append(float(np.mean(vxf > 0.5 * v_blade)))
+        median_vx_ratio.append(float(np.median(vxf) / v_blade))
 
         # Upper free surface profile z_surf(x) binned in x
         x_rel = xf - xb
@@ -1224,6 +1249,8 @@ def analyze_escano_heap(
         "v_cluster_mean_mm_s": float(np.mean(cluster_speeds_snap)) if cluster_speeds_snap else float("nan"),
         "v_cluster_std_mm_s": float(np.std(cluster_speeds_snap)) if cluster_speeds_snap else float("nan"),
         "n_clusters": len(cluster_speeds_snap),
+        "frac_front_moving_gt_half_vblade": float(np.mean(comoving_frac)) if comoving_frac else float("nan"),
+        "median_vx_over_vblade_front": float(np.mean(median_vx_ratio)) if median_vx_ratio else float("nan"),
         "rep_snap": rep_snap,
     }
 
@@ -1453,6 +1480,22 @@ def evaluate_and_plot() -> int:
             "WITHHELD",
         )
 
+    # Sensitivity-only runs (not gated): same 67 um packing, one parameter changed.
+    sens: dict[str, Any] = {}
+    for name, kw in SENSITIVITY_CASES.items():
+        r = analyze_escano_heap(name, 67e-6, 120e-6, 0.04, 0.195)
+        if r:
+            sens[name] = {
+                **kw,
+                "aor_mean_deg": r["aor_mean_deg"],
+                "aor_std_deg": r["aor_std_deg"],
+                "ra_mean_um": r["ra_mean_um"],
+                "v_slope_mean_mm_s": r["v_slope_mean_mm_s"],
+                "v_cluster_mean_mm_s": r["v_cluster_mean_mm_s"],
+                "frac_front_moving_gt_half_vblade": r["frac_front_moving_gt_half_vblade"],
+                "ke_at_spread_start_J": spread_start_ke(name),
+            }
+
     # Save machine-readable summary
     summary = {
         "fig8_al": fig8_al,
@@ -1468,10 +1511,11 @@ def evaluate_and_plot() -> int:
         "ke_at_spread_start_J": {
             c: spread_start_ke(c) for c in ("escano_67um", "escano_23um", "nist_pst_40um", "nist_pst_100um")
         },
+        "sensitivity_not_gated": sens,
         "gates": gates,
     }
-    (BENCH_DIR / "data").mkdir(parents=True, exist_ok=True)
-    (BENCH_DIR / "data" / "summary.json").write_text(json.dumps(summary, indent=2))
+    (BENCH_DIR / "results").mkdir(parents=True, exist_ok=True)
+    (BENCH_DIR / "results" / "summary.json").write_text(json.dumps(summary, indent=2))
 
     # --- Plot 1: Escano Dynamic AoR & Slope Roughness ---
     if e67 or e23:
@@ -1646,7 +1690,7 @@ def evaluate_and_plot() -> int:
                 ax3.text(
                     xi,
                     val + 0.015,
-                    f"φ={val:.3f}\nD50={res['d50_layer_um']:.1f} µm",
+                    f"φ={val:.3f}\nnumber-median d={res['d50_layer_um']:.1f} µm",
                     ha="center",
                     va="bottom",
                     fontsize=8.5,
@@ -1655,7 +1699,7 @@ def evaluate_and_plot() -> int:
         ax3.set_xticklabels(g_labels)
         ax3.set_ylabel("Spread-layer solid fraction φ")
         ax3.set_ylim(0, max(0.65, max(phis) * 1.35))
-        ax3.set_title("NIST PST Sec. 4 — Layer Packing & D50 Shift")
+        ax3.set_title("Spread layer (no NIST reference: WITHHELD)")
         ax3.grid(True, axis="y", alpha=0.3)
 
         fig.tight_layout()
@@ -1678,6 +1722,12 @@ def evaluate_and_plot() -> int:
     n_fail = sum(1 for g in gates if g["verdict"] == "FAIL")
     n_with = sum(1 for g in gates if g["verdict"] == "WITHHELD")
     print(f"         ({n_fail} FAIL, {n_with} WITHHELD)")
+    for name, r in sens.items():
+        print(
+            f"  [SENSITIVITY, not gated] {name}: mu_r={r['rolling_friction']}, gamma={r['surface_energy']:.0e} J/m^2 -> "
+            f"AoR={r['aor_mean_deg']:.1f} +/- {r['aor_std_deg']:.1f} deg, v_slope={r['v_slope_mean_mm_s']:.1f} mm/s, "
+            f"Ra={r['ra_mean_um']:.1f} um"
+        )
     return 0 if (gates and n_fail == 0) else 1
 
 
