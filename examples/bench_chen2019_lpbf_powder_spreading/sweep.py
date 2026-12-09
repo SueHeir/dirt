@@ -7,13 +7,15 @@ Replicates Chen et al. (2019), "Powder-spreading mechanisms in powder-bed-based
 additive manufacturing: experiments and computational modeling", Acta Materialia
 179 (2019) 158-171, doi:10.1016/j.actamat.2019.08.030.
 
-Reference datasets (exact vector-extracted from the paper PDF):
+Reference datasets (digitised from the paper PDF figures; Fig. 6 values spot-checked
+against a 2.5x raster render of PDF page 18 to within ~0.5 pp):
   - Fig. 2a/2b: AISI 316L alloy powder size distributions (Sa-1..3, Sb-1..3)
   - Fig. 6a: Group I packing density rho_w vs layer gap H in {100, 140, 180} um
   - Fig. 6b: Group II packing density rho_w vs layer gap H in {60, 90, 120} um
   - Fig. 10c: Mono-size non-cohesive (gamma = 0) wall-effect control
   - Fig. 11a: Mono-size cohesive (gamma = 0.097 mJ/m^2) inflection at d* ~ 45 um
-  - Plus recoater speed sweep V in {50, 100, 150, 200} mm/s (surface uniformity)
+  - Plus a recoater speed sweep V in {50, 100, 150, 200} mm/s. The paper fixes
+    V = 100 mm/s and has NO speed-sweep data; this is an INFO diagnostic only.
 
 Usage:
   python3 sweep.py --generate-only           # generate all case configs
@@ -52,7 +54,7 @@ GRAVITY = 9.8           # m/s^2
 V_REF = 0.1             # m/s (100 mm/s)
 
 # ---------------------------------------------------------------------------
-# Exact vector-extracted PSD histograms from Fig. 2a & 2b (diameter_um, vol_frac)
+# Digitised PSD histograms from Fig. 2a & 2b (diameter_um, vol_frac)
 # ---------------------------------------------------------------------------
 PSD_VOL_HIST: dict[str, list[tuple[float, float]]] = {
     "Sa-1": [
@@ -93,7 +95,7 @@ PSD_VOL_HIST: dict[str, list[tuple[float, float]]] = {
 }
 
 # ---------------------------------------------------------------------------
-# Exact vector-extracted packing densities from Chen et al. (2019) Fig. 6a & 6b
+# Digitised packing densities from Chen et al. (2019) Fig. 6a & 6b
 # (sample, H_um) -> (exp_pct, dem_pct)
 # ---------------------------------------------------------------------------
 CHEN_FIG6A: dict[tuple[str, int], tuple[float, float]] = {
@@ -120,7 +122,7 @@ CHEN_FIG6B: dict[tuple[str, int], tuple[float, float]] = {
     ("Sb-3",  60): (37.19, 36.17),
 }
 
-# Exact vector-extracted Fig. 11a (mono-size, H = 150 um, gamma = 0.097 mJ/m^2)
+# Digitised Fig. 11a (mono-size, H = 150 um, gamma = 0.097 mJ/m^2)
 # d_um -> (Q_bar_pct, sigma_V)
 # Note: Q_bar right axis maps [0, 1] -> [189.33, 77.01] pt
 CHEN_FIG11A: dict[int, tuple[float, float]] = {
@@ -132,7 +134,7 @@ CHEN_FIG11A: dict[int, tuple[float, float]] = {
     90: (27.22, 0.400),
 }
 
-# Exact vector-extracted Fig. 10c (mono-size, gamma = 0, H = 150 um)
+# Digitised Fig. 10c (mono-size, gamma = 0, H = 150 um)
 # d_um -> Q_bar_pct
 CHEN_FIG10C_H150: dict[int, float] = {
     20: 50.3,
@@ -492,10 +494,10 @@ def load_results(cases: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def evaluate_gates(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
     gates: list[dict[str, Any]] = []
 
-    def add_gate(name: str, passed: bool, measured: str, criterion: str) -> None:
+    def add_gate(name: str, passed: bool | None, measured: str, criterion: str, verdict: str | None = None) -> None:
         gates.append({
             "name": name,
-            "verdict": "PASS" if passed else "FAIL",
+            "verdict": verdict if verdict else ("PASS" if passed else "FAIL"),
             "measured": measured,
             "criterion": criterion,
         })
@@ -641,19 +643,40 @@ def evaluate_gates(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
     if all(cid in results for _, cid in spd_map):
         s_rhos = [results[cid]["packing_density_pct"] for _, cid in spd_map]
         trend_ok = s_rhos[0] >= s_rhos[-1]
+        # Chen et al. (2019) fix V = 100 mm/s (Sec. 2.2, Sec. 3); the PDF contains
+        # no speed-sweep data, so this is an INFO diagnostic, not a validation gate.
+        rqs = [results[cid]["surface_rq_um"] for _, cid in spd_map]
         add_gate(
-            "Recoater speed sweep (V=50..200 mm/s, Sa-2 H=140 um)",
-            trend_ok,
-            f"rho_w(50/100/150/200) = {'/'.join(f'{x:.1f}' for x in s_rhos)}%",
-            "rho_w(50 mm/s) >= rho_w(200 mm/s)",
+            "Recoater speed sweep (V=50..200 mm/s, Sa-2 H=140 um) [no PDF reference]",
+            None,
+            f"rho_w(50/100/150/200) = {'/'.join(f'{x:.1f}' for x in s_rhos)}%, "
+            f"Rq = {'/'.join(f'{x:.1f}' for x in rqs)} um, rho_w(50)>=rho_w(200): {trend_ok}",
+            "informational only (Chen 2019 uses V = 100 mm/s throughout)",
+            verdict="INFO",
         )
 
-    n_pass = sum(1 for g in gates if g["verdict"] == "PASS")
+    # Any gate that could not be evaluated because cases are missing (e.g. a run hit
+    # its wall-clock cap before writing summary.json) is reported as WITHHELD.
+    expected = {
+        "Group I packing density MAE vs Chen Fig. 6a": [f"g1_sa{k}_h{h}" for k in (1, 2, 3) for h in (100, 140, 180)],
+        "Group II packing density MAE vs Chen Fig. 6b": [f"g2_sb{k}_h{h}" for k in (1, 2, 3) for h in (60, 90, 120)],
+        "Cohesion-wall inflection peak near d* ~ 45 um (Fig. 11a)": [f"mono_coh_d{d}_h150" for d in (20, 30, 45, 55, 70, 90)],
+        "Non-cohesive control (gamma=0) monotonic & denser at d=30 um (Fig. 10c)": [f"mono_dry_d{d}_h150" for d in (30, 50, 80)] + ["mono_coh_d30_h150"],
+    }
+    present = {g["name"] for g in gates}
+    for name, cids in expected.items():
+        if name not in present:
+            missing = [c for c in cids if c not in results]
+            add_gate(name, None, f"missing cases: {', '.join(missing) if missing else 'insufficient'}",
+                     "requires all listed cases", verdict="WITHHELD")
+
+    scored = [g for g in gates if g["verdict"] in ("PASS", "FAIL", "WITHHELD")]
+    n_pass = sum(1 for g in scored if g["verdict"] == "PASS")
     return {
         "n_cases_completed": len(results),
         "n_gates_passed": n_pass,
-        "n_gates_total": len(gates),
-        "overall": "PASS" if gates and n_pass == len(gates) else "FAIL",
+        "n_gates_total": len(scored),
+        "overall": "PASS" if scored and n_pass == len(scored) else "FAIL",
         "gates": gates,
     }
 
