@@ -1190,3 +1190,89 @@ support `omega`). Case 3 exposes a concrete performance gap (`0.15×` of LAMMPS)
 driven by `dirt_bond::bond_force` rebuilding a `HashMap<u32, usize>` every
 timestep and thin-subdomain halo bloat at 8 ranks. Full details and reproduction
 commands live in [`bench_lammps_head_to_head/README.md`](bench_lammps_head_to_head/README.md).
+
+## `bench_lpbf_recoating` — metal LPBF blade recoating: Escano et al. (2018) and NIST AMS 100-56
+
+**Evidence tier:** experiment (Escano, quantitative), verification (Escano
+Fig. 8 wall friction), qualitative (NIST). **Result: FAIL on the main Escano
+heap observables.**
+
+Replicates **Escano et al. (2018)**, *Sci. Rep.* **8**:15079
+(`10.1038/s41598-018-33376-0`, numbers checked against the PMC6180046 full
+text). The setup is 316L powder, 67 µm and 23 µm (volume-weighted mean),
+blade speed 11.5 mm/s, aluminium substrate, graphite side walls and a 1 mm
+channel. It also takes the one checkable statement from **Whiting et al.,
+NIST AMS 100-56 (2023)** (`10.6028/NIST.AMS.100-56`): D50 = 38.4 µm, blade
+speed 60 mm/s, 40 µm layer over previously spread powder.
+
+**Model.** Hertz–Mindlin (E = 1e7 Pa softened, e = 0.5, μ_pp = 0.5), full
+hysteretic JKR (γ = 1e-4 J/m², Bo_g ≈ 0.64 at 67 µm and 5.4 at 23 µm) and
+Type-C rolling resistance (μ_r = 0.05). **Only the wall μ values (0.25 Al,
+0.18 graphite) come from the source.** The other contact parameters are
+uncalibrated and were run once.
+
+**Setup.** Each charge is packed as an 80° wedge and settled for 60–80 ms. KE
+at blade start is 3e-16 to 5e-12 J, against about 2e-10 J during spreading.
+
+**Pass band.** PASS iff the DIRT time-mean lies within the Escano mean ± 2 ×
+Escano's reported frame-to-frame SD.
+
+**Where it ran.** Mac minis (aarch64-apple-darwin), except `nist_pst_40um`,
+which ran on elizabeth-hpc (x86_64). Details are in
+[`bench_lpbf_recoating/README.md`](bench_lpbf_recoating/README.md).
+
+| Observable | DIRT | Reference / band | Verdict |
+|---|---|---|---|
+| Fig. 8 wall friction −a/g, single 67 µm sphere (verification) | μ_Al = 0.2502, μ_gr = 0.1801 | 0.25 / 0.18 ± 5% | PASS |
+| Fig. 3 dynamic AoR, 67 µm | 21.2 ± 0.6° (63 snapshots) | 36 ± 2° → [32, 40]° | **FAIL** |
+| Fig. 4 slope Ra, 67 µm | 10.3 ± 2.5 µm | 38 ± 11 → [16, 60] µm | **FAIL** |
+| Fig. 5 slope surface flow speed, 67 µm | 13.3 ± 1.7 mm/s | 77 ± 7 → [63, 91] mm/s | **FAIL** |
+| Fig. 6 cluster speed, 67 µm | 13.0 ± 1.4 mm/s | cluster B 67 ± 15 → [37, 97] mm/s | **FAIL** |
+| Fig. 3 dynamic AoR, 23 µm | 17.7 ± 0.9° (47 snapshots) | 45 ± 4° → [37, 53]° | **FAIL** |
+| Fig. 4 slope Ra, 23 µm | 15.1 ± 2.0 µm | 20 ± 6 → [8, 32] µm | PASS |
+| Fig. 5 slope surface flow speed, 23 µm | no downslope-moving surface grains (NaN) | 50 ± 14 → [22, 78] mm/s | **FAIL** |
+| PSD trends (AoR, v_slope, Ra/d̄ ordering) | AoR reversed (−3.5°); Ra/d̄ 0.66 vs 0.15 correct | all three Escano orderings | **FAIL** |
+| NIST Sec. 3: fastest flow ≥ several layers up, on heap incline (40 µm, the NIST operating point) | max 108 mm/s at x − x_b = 0.70 mm, z = 0.38 mm | in front of blade, z ≥ gap + 2·D50 | PASS |
+| Same check at a 100 µm gap (our choice, not a NIST point) | max 85 mm/s at z = 0.10 mm (heap toe) | z ≥ 0.177 mm | FAIL |
+| NIST Sec. 4 layer solid fraction / PSD shift | φ = 0.235 (40 µm), 0.244 (100 µm) | no number in the report | WITHHELD |
+
+![Escano heap snapshots](bench_lpbf_recoating/plots/escano_heap_snapshots.png)
+![Escano AoR and roughness](bench_lpbf_recoating/plots/escano_repose_and_roughness.png)
+![Escano slope/cluster speeds and Fig. 8 friction](bench_lpbf_recoating/plots/escano_slope_and_cluster_speeds.png)
+![NIST PST velocity fields](bench_lpbf_recoating/plots/nist_pst_flow_and_layer.png)
+
+**Honest read: 3 PASS / 8 FAIL / 1 WITHHELD.**
+
+**Why the Escano heap fails.** At 11.5 mm/s the DIRT heap does not
+avalanche. It rides the blade as a sled over the μ = 0.25 aluminium floor:
+95–98% of the grains ahead of the blade move faster than half the blade
+speed, and the median vx is 0.81–0.91 of the blade speed. So the "slope
+speed" equals the blade speed, not Escano's 50–77 mm/s surface flow. The
+settled charge already sits at about 20° before the blade moves, so ~20° is
+these parameters' own repose angle.
+
+**Sensitivity (not gated, one parameter changed at a time).** μ_r = 0.20 or
+γ = 1e-3 J/m² each lift the 67 µm angle only to about 28°, and the heap still
+sleds (98% co-moving). Matching Escano needs something these spherical,
+uncalibrated parameters do not supply: particle shape, a calibrated μ_r/γ
+pair, or both. This benchmark does not attempt that calibration, because
+calibrating to the very targets would make the gates circular.
+
+**What does pass.**
+- At NIST's 60 mm/s operating point the heap does flow: the incline runs
+  faster than the blade, and the blade-frame field shows powder streaming
+  back into the gap, as NIST Sec. 3 describes.
+- The 23 µm Ra and the Ra/d̄ ordering match.
+
+**Weaknesses.**
+1. The PSDs are clipped Gaussians matched to a volume-weighted mean, not
+   digitised histograms.
+2. The 23 µm and NIST cases are periodic y-slices, 9.6 d̄ and about 10 D50
+   wide, not the full 1 mm channel.
+3. The heaps are small, about 11 grains tall at 67 µm and 9 at 23 µm. Escano
+   does not report heap size.
+4. Each heap case is a single run, so there is no seed ensemble.
+5. Escano's ± values are within-video fluctuation, not repeatability.
+6. The Fig. 8 gate is a self-consistency check, because the wall μ was chosen
+   to give the measured value.
+7. In `nist_pst_40um`, 3 of the 4200 grains left the domain.
