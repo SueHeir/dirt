@@ -29,6 +29,12 @@
       "criterion": "all cases retain excess pile and mean CV <= 0.15"
     },
     {
+      "name": "Particle retention (in-domain at end / inserted) [diagnostic]",
+      "verdict": "INFO",
+      "measured": "min/mean/max = 50.2/70.3/98.9% over 22 cases",
+      "criterion": "informational only; losses exit through the fixed x boundaries"
+    },
+    {
       "name": "Group II packing density MAE vs Chen Fig. 6b",
       "verdict": "WITHHELD",
       "measured": "missing cases: g2_sb1_h60, g2_sb1_h90, g2_sb1_h120, g2_sb2_h90, g2_sb2_h120",

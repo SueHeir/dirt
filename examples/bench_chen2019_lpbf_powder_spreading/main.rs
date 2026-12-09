@@ -22,7 +22,9 @@
 //!   - `enclosures.csv`: axial sub-enclosure packing density rho_e(x) along X.
 //!   - `height_profile.csv`: axial surface height profile z_surf(x).
 //!   - `flow_trace.csv`: spreading-stage blade position, deposited mass, and
-//!     normalized mass flow rate Q(t).
+//!     normalized mass flow rate Q(t), plus diagnostics: atom count, furthest
+//!     particle x, and the number of particles already in the ROI ahead of the
+//!     blade (pile runout).
 
 use dirt_core::dirt_atom::{DemAtom, MaterialTable, SQRT_5_6};
 use dirt_core::dirt_wall::{WallMotion, Walls};
@@ -110,6 +112,12 @@ struct SpreadingTracker {
     prev_sample_time: f64,
     /// (time_s, blade_front_x_m, deposited_mass_kg, nmfr_q, n_roi_particles)
     flow_rows: Vec<(f64, f64, f64, f64, usize)>,
+    /// Diagnostics per flow sample, parallel to `flow_rows`:
+    /// (n_atoms_local, x_max_m, n_runout_in_roi). `n_runout_in_roi` counts
+    /// particles inside the ROI x-range that are already *ahead* of the blade
+    /// front (pile runout reaching the ROI before the rake does). Outputs only;
+    /// no effect on the dynamics.
+    flow_diag: Vec<(usize, f64, usize)>,
     /// Maximum dimensionless overlap delta / R_min observed during spreading.
     max_overlap_ratio: f64,
 }
@@ -126,6 +134,7 @@ impl SpreadingTracker {
             prev_bed_mass: 0.0,
             prev_sample_time: 0.0,
             flow_rows: Vec::new(),
+            flow_diag: Vec::new(),
             max_overlap_ratio: 0.0,
         }
     }
@@ -435,9 +444,18 @@ fn sample_spreading_flow(
     let x_back = tracker.blade_front_x - tracker.cfg.blade_thickness;
     let mut local_bed_mass = 0.0_f64;
     let mut local_roi_count = 0_usize;
+    let mut x_max = f64::NEG_INFINITY;
+    let mut n_runout_in_roi = 0_usize;
 
     for i in 0..nlocal {
         let px = atoms.pos[i][0] as f64;
+        x_max = x_max.max(px);
+        if px > tracker.blade_front_x
+            && px >= tracker.cfg.meas_x_low
+            && px <= tracker.cfg.meas_x_high
+        {
+            n_runout_in_roi += 1;
+        }
         if px < x_back && px >= tracker.cfg.meas_x_low {
             local_bed_mass += atoms.mass[i] as f64;
             if px <= tracker.cfg.meas_x_high {
@@ -465,6 +483,7 @@ fn sample_spreading_flow(
     tracker
         .flow_rows
         .push((t, xb, local_bed_mass, nmfr, local_roi_count));
+    tracker.flow_diag.push((nlocal, x_max, n_runout_in_roi));
 
     if comm.rank() == 0 && tracker.spread_step % (tracker.cfg.sample_interval * 10) == 0 {
         println!(
@@ -755,9 +774,25 @@ fn finalize_relaxing(
     let fl_path = format!("{}/flow_trace.csv", out_dir);
     let mut ff = fs::File::create(&fl_path)
         .unwrap_or_else(|e| panic!("Cannot create {}: {}", fl_path, e));
-    writeln!(ff, "time_s,blade_x_mm,bed_mass_kg,nmfr,n_roi").unwrap();
-    for &(t, xb, m, q, nr) in &tracker.flow_rows {
-        writeln!(ff, "{:.8e},{:.6},{:.8e},{:.6},{}", t, xb * 1e3, m, q, nr).unwrap();
+    writeln!(
+        ff,
+        "time_s,blade_x_mm,bed_mass_kg,nmfr,n_roi,n_atoms,x_max_mm,n_runout_in_roi"
+    )
+    .unwrap();
+    for (&(t, xb, m, q, nr), &(na, xm, nro)) in tracker.flow_rows.iter().zip(&tracker.flow_diag) {
+        writeln!(
+            ff,
+            "{:.8e},{:.6},{:.8e},{:.6},{},{},{:.6},{}",
+            t,
+            xb * 1e3,
+            m,
+            q,
+            nr,
+            na,
+            xm * 1e3,
+            nro
+        )
+        .unwrap();
     }
 
     println!(

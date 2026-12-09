@@ -476,13 +476,40 @@ dt = {spec['dt']:.6e}
     return cfg_path
 
 
+def _requested_count(cid: str) -> int | None:
+    """Particle count requested by the case's [[particles.insert]] block."""
+    cfg = CASES_DIR / cid / "config.toml"
+    if not cfg.exists():
+        return None
+    for line in cfg.read_text().splitlines():
+        if line.strip().startswith("count ="):
+            return int(line.split("=", 1)[1])
+    return None
+
+
 def load_results(cases: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Per-case summaries: cases/<id>/out/summary.json when present, otherwise
+    the committed row in results/sweep_results.json (run outputs are not
+    versioned; the committed table is the record of earlier runs)."""
+    committed: dict[str, dict[str, Any]] = {}
+    cpath = DATA_DIR / "sweep_results.json"
+    if cpath.exists():
+        committed = {r["case_id"]: r for r in json.loads(cpath.read_text())}
     results: dict[str, dict[str, Any]] = {}
     for spec in cases:
         cid = spec["case_id"]
         spath = CASES_DIR / cid / "out" / "summary.json"
+        data = None
         if spath.exists():
             data = json.loads(spath.read_text())
+        elif cid in committed:
+            data = dict(committed[cid])
+        if data is not None:
+            n_req = _requested_count(cid)
+            if n_req:
+                # INFO only: particles still in the domain at the end, as a share
+                # of those inserted (losses leave through the fixed x boundaries).
+                data["particles_retained_pct"] = 100.0 * data["n_particles_total"] / n_req
             data["case_id"] = cid
             data["group"] = spec["group"]
             data["sample"] = spec["sample"]
@@ -637,6 +664,19 @@ def evaluate_gates(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "all cases retain excess pile and mean CV <= 0.15",
         )
 
+    # INFO: particle retention. Not a gate (no reference); it qualifies the
+    # excess-pile audit above, because particles that leave the domain through
+    # the fixed x boundary are not counted in n_pile_remaining.
+    ret = [r["particles_retained_pct"] for r in results.values() if "particles_retained_pct" in r]
+    if ret:
+        add_gate(
+            "Particle retention (in-domain at end / inserted) [diagnostic]",
+            None,
+            f"min/mean/max = {min(ret):.1f}/{sum(ret)/len(ret):.1f}/{max(ret):.1f}% over {len(ret)} cases",
+            "informational only; losses exit through the fixed x boundaries",
+            verdict="INFO",
+        )
+
     # Gate 5: Recoater speed sweep trend (V = 50..200 mm/s)
     spd_map = [
         (50, "speed_sa2_h140_v50"),
@@ -699,7 +739,7 @@ def write_summary_tables(results: dict[str, dict[str, Any]], validation: dict[st
         "enclosure_min_pct", "enclosure_max_pct",
         "surface_z_mean_um", "surface_rq_um", "void_area_fraction",
         "nmfr_mean", "n_particles_total", "n_particles_roi", "n_pile_remaining",
-        "max_overlap_ratio",
+        "max_overlap_ratio", "particles_retained_pct",
     ]
     with csv_path.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
