@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Elastic, Friction, Material, RadiusDistribution};
-use soil_core::{toml, AtomData, AtomDataRegistry, ParticleStoreError};
+use soil_core::{toml, AtomData, AtomDataRegistry, ParticleStoreError, Real};
 use soil_derive::AtomData;
 
 fn add_test_glass(materials: &mut MaterialTable) {
@@ -993,4 +993,51 @@ region = { type = "cylinder", center = [0.01, 0.01], radius = 0.008, axis = "z",
 "#;
     let config: InsertConfig = toml::from_str(toml_str).unwrap();
     assert!(config.region.is_some());
+}
+
+/// Reads two particles, whose fourth column is an x velocity, with extra insertion keys.
+fn csv_velocities(name: &str, extra: &str) -> Result<Vec<[Real; 3]>, InsertFileError> {
+    let file =
+        std::env::temp_dir().join(format!("dirt_csv_velocity_{name}_{}", std::process::id()));
+    std::fs::write(&file, "0.2,0.5,0.5,3.0\n0.8,0.5,0.5,4.0\n").unwrap();
+    let insert: InsertConfig = toml::from_str(&format!(
+        "source = \"file\"\nfile = {file:?}\nformat = \"csv\"\nmaterial = \"glass\"\n\
+         radius = 0.001\ndensity = 2500.0\n{extra}"
+    ))
+    .unwrap();
+    let mut materials = MaterialTable::new();
+    add_test_glass(&mut materials);
+    materials.build_pair_tables();
+    let mut atoms = Atom::new();
+    let result = insert_from_file(
+        &insert,
+        &mut atoms,
+        &test_dem_registry(),
+        &materials,
+        &unit_domain(0.0, 1.0),
+        &mut 0,
+    );
+    std::fs::remove_file(&file).unwrap();
+    result.map(|()| atoms.vel.to_vec())
+}
+
+#[test]
+fn csv_particles_take_directional_velocity_from_the_config() {
+    let velocities = csv_velocities("config", "velocity_x = 1.0\nvelocity_z = -2.0\n");
+    assert_eq!(velocities.unwrap(), [[1.0, 0.0, -2.0]; 2]);
+}
+
+#[test]
+fn a_csv_velocity_column_overrides_the_config() {
+    let velocities = csv_velocities(
+        "column",
+        "velocity_x = 1.0\nvelocity_y = 0.5\ncolumns = { x = 0, y = 1, z = 2, vx = 3 }\n",
+    );
+    assert_eq!(velocities.unwrap(), [[3.0, 0.5, 0.0], [4.0, 0.5, 0.0]]);
+}
+
+#[test]
+fn a_random_velocity_for_csv_particles_is_an_error() {
+    let error = csv_velocities("random", "velocity = 0.1\n").unwrap_err();
+    assert!(error.to_string().contains("'velocity'"), "{error}");
 }

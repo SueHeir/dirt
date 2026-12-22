@@ -40,7 +40,8 @@ density = 2500.0
 # format = "csv"
 # material = "glass"
 # density = 2500.0
-# columns = { x = 0, y = 1, z = 2, radius = 3 }"#,
+# columns = { x = 0, y = 1, z = 2, radius = 3 }  # optional: vx, vy, vz, atom_type
+# velocity_z = -1.0      # CSV only: used where columns has no vz"#,
         )
     }
 

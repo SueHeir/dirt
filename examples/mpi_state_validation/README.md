@@ -16,7 +16,7 @@ grid runs without sorting (bincode checkpoint) and with a sort every 7 steps
 | Check | Requirement |
 |---|---|
 | Static group | At every step, exactly the atoms that started in the region are members and move with the group's `move_linear` velocity |
-| Checkpoint | Every bond of the four chains is present after 2001 steps |
+| Checkpoint | Every bond of the four moving chains is present after 2001 steps; on several ranks, bonded beads have changed rank and some bonds join beads of two ranks |
 | History | Contact history, bonds, bond shear, rotation and axis equal the saved values after loading |
 | Motion | Position, velocity and angular velocity equal the saved values, and still match an uninterrupted run 2000 steps later |
 

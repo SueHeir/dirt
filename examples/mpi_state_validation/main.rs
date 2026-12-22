@@ -60,15 +60,16 @@ struct Setup {
     format: &'static str,
 }
 
-/// Leaning chains along z, each inside one rank of every decomposition used here.
+/// Leaning chains that start inside one rank and span two at the checkpoint, on every grid used here.
 fn write_chains(path: &Path) {
     let mut rows = String::new();
     for chain in 0..CHAINS {
         for bead in 0..CHAIN_LENGTH {
-            let x = 0.0015 + 0.005 * chain as f64 + 0.0005 * bead as f64;
-            let y = 0.0025 + 0.005 * chain as f64;
-            let z = 0.0015 + 3.75_f64.sqrt() * 0.001 * bead as f64;
-            rows += &format!("{x:?},{y:?},{z:?}\n");
+            let (c, b) = (chain as f64, bead as f64);
+            let x = 0.0013 + 0.005 * c + 0.0008 * b;
+            let z = 0.0015 + 2.72_f64.sqrt() * 0.001 * b;
+            let (vx, vy) = (6.25 + 0.2 * (b - 1.5), 3.75 - 0.1 * (b - 1.5));
+            rows += &format!("{x:?},{x:?},{z:?},{vx:?},{vy:?}\n");
         }
     }
     fs::write(path, rows).unwrap();
@@ -125,11 +126,7 @@ format = "csv"
 material = "glass"
 radius = 0.001
 density = 2500.0
-velocity = 0.5
-velocity_x = 5.0
-velocity_y = 4.0
-columns = {{ x = 0, y = 1, z = 2 }}
-seed = 9
+columns = {{ x = 0, y = 1, z = 2, vx = 3, vy = 4 }}
 
 [[particles.insert]]
 material = "glass"
@@ -407,6 +404,32 @@ fn check_groups(setup: Setup, dir: &Path) -> Result<String, String> {
     exercised(&app, setup, &tags).map(|note| format!("{members} members, {note}"))
 }
 
+/// Fails unless bonded atoms changed rank and some bonds now join atoms of two ranks.
+fn bonds_cross_ranks(app: &App, before: &[u32]) -> Result<String, String> {
+    let (mut migrated, mut spanning) = (0, 0);
+    {
+        let atoms = app.get_resource_ref::<Atom>().unwrap();
+        let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let store = registry.expect::<BondStore>("bonds");
+        let local = &atoms.tag[..atoms.nlocal() as usize];
+        for (tag, bonds) in local.iter().zip(&store.bonds) {
+            migrated += usize::from(!bonds.is_empty() && !before.contains(tag));
+            spanning += bonds
+                .iter()
+                .filter(|bond| !local.contains(&bond.partner_tag))
+                .count();
+        }
+    }
+    let migrated = sum(app, migrated as f64);
+    // Each rank that shares a bond counts it once.
+    let spanning = sum(app, spanning as f64) / 2.0;
+    let note = format!("{migrated} bonded atoms changed rank, {spanning} bonds span ranks");
+    if migrated == 0.0 || spanning == 0.0 {
+        return Err(note);
+    }
+    Ok(note)
+}
+
 fn check_restart(setup: Setup, dir: &Path, report: &mut dyn FnMut(&str, Result<String, String>)) {
     let mut reference = build(setup, dir, false, "");
     let tags = local_tags(&reference);
@@ -423,6 +446,11 @@ fn check_restart(setup: Setup, dir: &Path, report: &mut dyn FnMut(&str, Result<S
             Err(format!("{entries} bond entries, expected {BOND_ENTRIES}"))
         },
     );
+
+    if setup.decomp != [1, 1, 1] {
+        let outcome = bonds_cross_ranks(&reference, &tags);
+        report("the checkpoint holds bonds that span ranks", outcome);
+    }
 
     let mut resumed = build(setup, dir, true, "");
     let outcome = compare_history(&resumed, &saved, &history(&resumed));

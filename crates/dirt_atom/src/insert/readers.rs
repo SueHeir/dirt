@@ -9,6 +9,9 @@ pub(super) fn read_csv_particles(
     domain: &Domain,
     max_tag: &mut u32,
 ) -> Result<(), InsertFileError> {
+    if insert.velocity.is_some() {
+        return Err(InsertFileError::RandomVelocity);
+    }
     let mat_name = insert
         .material
         .as_deref()
@@ -103,9 +106,21 @@ pub(super) fn read_csv_particles(
                 field: "radius",
                 context: "CSV file insertion with no radius column",
             })?;
-        let vx = col_vx.map(|c| parse(c, "vx")).transpose()?.unwrap_or(0.0);
-        let vy = col_vy.map(|c| parse(c, "vy")).transpose()?.unwrap_or(0.0);
-        let vz = col_vz.map(|c| parse(c, "vz")).transpose()?.unwrap_or(0.0);
+        let vx = col_vx
+            .map(|c| parse(c, "vx"))
+            .transpose()?
+            .or(insert.velocity_x)
+            .unwrap_or(0.0);
+        let vy = col_vy
+            .map(|c| parse(c, "vy"))
+            .transpose()?
+            .or(insert.velocity_y)
+            .unwrap_or(0.0);
+        let vz = col_vz
+            .map(|c| parse(c, "vz"))
+            .transpose()?
+            .or(insert.velocity_z)
+            .unwrap_or(0.0);
 
         // Determine material: type_map lookup (if atom_type column present) → default material
         let row_mat_idx = match col_atom_type {

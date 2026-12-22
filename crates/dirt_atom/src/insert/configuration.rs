@@ -68,9 +68,11 @@ pub struct InsertConfig {
     pub radius: Option<RadiusSpec>,
     /// Particle density (kg/m³). Required for random/rate modes.
     pub density: Option<f64>,
-    /// Random velocity magnitude (Gaussian distribution).
+    /// Random velocity magnitude (Gaussian distribution). An error for CSV particles.
     pub velocity: Option<f64>,
-    /// Directional velocity components (additive with random velocity).
+    /// Directional x velocity component (m/s), additive with random velocity.
+    ///
+    /// For CSV particles, each component applies where `columns` has no matching velocity column.
     pub velocity_x: Option<f64>,
     /// Directional y velocity component (m/s), additive with random velocity.
     pub velocity_y: Option<f64>,
@@ -134,6 +136,7 @@ pub(super) enum InsertFileError {
     UnknownFormat {
         format: String,
     },
+    RandomVelocity,
     InvalidTypeMapKey {
         key: String,
     },
@@ -192,6 +195,11 @@ impl fmt::Display for InsertFileError {
                 f,
                 "Unknown file format '{}' in [[particles.insert]]. Supported: csv, lammps_dump, lammps_data",
                 format
+            ),
+            InsertFileError::RandomVelocity => write!(
+                f,
+                "random 'velocity' is not supported for CSV particles in [[particles.insert]]; \
+                 use velocity_x, velocity_y, velocity_z or the columns vx, vy, vz"
             ),
             InsertFileError::InvalidTypeMapKey { key } => {
                 write!(f, "type_map key '{}' is not a valid integer atom type", key)
