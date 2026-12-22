@@ -110,19 +110,21 @@
 //! **incremental, history-dependent** springs: a displacement is integrated
 //! across timesteps, rotated to stay in the current tangent plane, and capped at
 //! a Coulomb limit. That history lives in
-//! [`tangential::ContactHistoryStore`], which stores **8 `f64` per contact** —
+//! [`tangential::ContactHistoryStore`], which stores **23 `f64` per contact** —
 //! `[0..3]` tangential spring vector (or elastic force for `/force` variants),
-//! `[3..6]` rolling spring vector, `[6]` twisting scalar, and `[7]` the previous
-//! contact radius used by Mindlin rescale variants (rolling/twisting slots are
-//! zero under the constant-torque models).
+//! `[3..6]` rolling spring vector, `[6]` twisting scalar, `[7]` the previous
+//! contact radius (Mindlin rescale, JKR neck), and `[8..23]` MDR normal history
+//! (rolling/twisting slots are zero under the constant-torque models).
 //!
-//! Each entry is kept in **canonical form** (from the lower-tag particle's
-//! perspective) so the spring is frame-consistent no matter which particle is
-//! `i` vs `j` in the neighbor list; a `sign` factor of `±1` flips the canonical
-//! spring into the local `(i, j)` frame each step. The Coulomb friction limit is
-//! applied in **two stages**: the stored spring is first capped so that
-//! `|k_t s| ≤ μ|F_n|` (truncating the history that survives to the next step),
-//! then the assembled force `F_t = k_t s − γ_t v_t` is capped again at `μ|F_n|`.
+//! The spring vectors are kept in **canonical form** (from the lower-tag
+//! particle's perspective); a `sign` factor of `±1` flips them into the local
+//! `(i, j)` frame each step. The twist scalar needs no sign. When the neighbor
+//! list swaps `i` and `j`, the force kernel moves the entry to the new `i`.
+//!
+//! The Coulomb friction limit is applied in **two stages**: the stored spring is
+//! first capped so that `|k_t s| ≤ μ|F_n|` (truncating the history that survives
+//! to the next step), then the assembled force `F_t = k_t s − γ_t v_t` is capped
+//! again at `μ|F_n|`.
 //!
 //! # Modules
 //!

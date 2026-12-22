@@ -27,7 +27,8 @@ an independent analytical reference.
 ### MPI decomposition invariance
 
 [`bench_mpi_decomposition`](bench_mpi_decomposition/) compares identical
-granular-gas runs at `1x1x1`, `2x1x1`, and `2x2x1` decompositions. It checks
+granular-gas runs at `1x1x1`, `2x1x1`, and `2x2x1` decompositions, at two neighbor
+bin sizes so that contacts change owner between ranks. It checks
 particle identity/count, momentum, energy, positions, and velocities against the
 single-rank trajectory. This establishes parallel correctness, not physical
 accuracy.

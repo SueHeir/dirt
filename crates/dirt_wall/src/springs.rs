@@ -19,11 +19,9 @@
 //! rows, so the decomposition itself was sound — the spring history was the
 //! only thing being dropped.
 //!
-//! The particle–particle history never had this defect:
-//! `dirt_granular::ContactHistoryStore` is a `soil_core::AtomData` with its own
-//! `pack`/`unpack`, so it travels inside the exchange message. This store is
-//! the same pattern applied to the wall history, which is what makes the wall
-//! case the rule rather than the anomaly.
+//! `dirt_granular::ContactHistoryStore` is likewise a `soil_core::AtomData`
+//! whose rows travel inside the exchange message. Unlike a particle pair, a
+//! wall contact has only one particle, so its row never changes owner.
 //!
 //! # Keying, and why it needs no cross-rank resolution
 //!

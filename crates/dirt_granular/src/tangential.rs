@@ -18,9 +18,9 @@
 //! where `k_t = 8 G* √(R* δ)` is the tangential stiffness, `G*` is the effective
 //! shear modulus, and `γ_t = 2 β √(5/6) √(k_t m_r)` is the tangential damping.
 //!
-//! Spring displacements are stored in **canonical form** (from the perspective of the
-//! particle with the lower tag) so that both particles in a pair see a consistent history
-//! regardless of which is `i` vs `j` in the neighbor list.
+//! Spring vectors are stored in **canonical form** (from the perspective of the particle
+//! with the lower tag). A half neighbor list may swap `i` and `j` at any rebuild, so the
+//! force kernels move the entry to the new `i`; see [`ContactHistoryStore`].
 
 use std::any::Any;
 
@@ -31,15 +31,29 @@ use soil_core::AtomData;
 /// Number of scalar history values stored for each active contact.
 pub const CONTACT_HISTORY_LEN: usize = 23;
 
+/// Slots of the two per-side MDR records.
+const MDR_SIDES: std::ops::Range<usize> = 9..CONTACT_HISTORY_LEN;
+const MDR_SIDE_LEN: usize = 7;
+
 /// Fixed-width per-contact history payload; see [`ContactHistoryStore`] for slot meanings.
 pub type ContactHistory = [f64; CONTACT_HISTORY_LEN];
 
 /// Per-contact spring displacement history for tangential, rolling, and twisting models.
 ///
-/// Each contact entry is stored in **canonical form** — from the perspective of the
-/// particle with the lower tag — so the spring is frame-consistent regardless of
-/// neighbor list ordering. A `sign` factor of `+1` or `-1` converts between the
-/// canonical frame and the local `(i, j)` frame each timestep.
+/// # Ownership
+///
+/// With a half neighbor list, each contact has one entry, on the row of the particle the
+/// list calls `i`. When a rebuild, sort, or migration makes the partner `i`, the force
+/// kernel moves the entry from row `j`. Border records carry history, so row `j` is
+/// populated after a rebuild even when `j` is a ghost. With a full list each side
+/// integrates its own entry.
+///
+/// # Frame
+///
+/// Tangential and rolling vectors are stored in **canonical form**, from the perspective
+/// of the lower tag; a factor of `+1` or `-1` converts them to the `(i, j)` frame. The
+/// twist scalar is the same from both sides. MDR slots belong to the row's own particle
+/// (`[9..16]`) and its partner (`[16..23]`) and are exchanged when the entry moves.
 ///
 /// # Storage layout
 ///
@@ -51,7 +65,9 @@ pub type ContactHistory = [f64; CONTACT_HISTORY_LEN];
 /// | `[3..6]`| SDS rolling        | Rolling spring displacement vector      |
 /// | `[6]`  | SDS twisting       | Twisting spring displacement (scalar)   |
 /// | `[7]`  | Mindlin rescale    | Previous contact radius `a = sqrt(R* delta)` |
-/// | `[8..]`| MDR normal         | LAMMPS-style per-side rigid-flat history |
+/// | `[8]`  | MDR normal         | Largest overlap reached                 |
+/// | `[9..16]` | MDR normal      | Rigid-flat history of the row's particle |
+/// | `[16..23]`| MDR normal      | Rigid-flat history of the partner       |
 ///
 /// Rolling and twisting slots are zero when the constant-torque model is used.
 
@@ -70,6 +86,38 @@ impl ContactHistoryStore {
     pub fn new() -> Self {
         ContactHistoryStore {
             contacts: Vec::new(),
+        }
+    }
+
+    /// Index on row `i` of the `(i, j)` history, moved from row `j` if a half list flipped the pair.
+    pub(crate) fn claim(
+        &mut self,
+        i: usize,
+        j: usize,
+        tag_i: u32,
+        tag_j: u32,
+        half_list: bool,
+    ) -> Option<usize> {
+        let find = |row: &[(u32, ContactHistory, bool)], tag| row.iter().position(|e| e.0 == tag);
+        let own = find(&self.contacts[i], tag_j);
+        if own.is_some() || !half_list {
+            return own;
+        }
+        let at = find(&self.contacts[j], tag_i)?;
+        let (_, mut values, _) = self.contacts[j].swap_remove(at);
+        let (own_side, partner_side) = values[MDR_SIDES].split_at_mut(MDR_SIDE_LEN);
+        own_side.swap_with_slice(partner_side);
+        self.contacts[i].push((tag_j, values, false));
+        Some(self.contacts[i].len() - 1)
+    }
+
+    /// Drop local entries untouched this step and all ghost entries.
+    pub(crate) fn prune(&mut self, nlocal: usize) {
+        for row in &mut self.contacts[..nlocal] {
+            row.retain(|(_, _, active)| *active);
+        }
+        for row in &mut self.contacts[nlocal..] {
+            row.clear();
         }
     }
 }

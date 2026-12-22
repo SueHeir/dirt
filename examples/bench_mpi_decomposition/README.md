@@ -19,6 +19,11 @@ of the **same** box:
 | `n2` | `2×1×1` | 2     | `x = 0.01`                            |
 | `n4` | `2×2×1` | 4     | `x = 0.01` and `y = 0.01`             |
 
+The comparison runs at two requested bin sizes. At `0.0022 m` the 2-rank bins line
+up with the serial bins, so every contact is listed in the same `(i, j)` order. At
+`0.0008 m` they do not: contacts are listed from the other particle, sometimes on
+another rank, and their tangential history must follow.
+
 Each multi-rank run is asserted against the `1×1×1` reference, sampled from the
 MPI-gathered `[dump]` frames (each frame gathers every rank's *local* atoms to
 rank 0, so a lost or duplicated atom is caught as a wrong global count / tag set):
@@ -42,7 +47,8 @@ rank 0, so a lost or duplicated atom is caught as a wrong global count / tag set
 rebuild schedule and disables the cache re-sort, so the **only** thing that
 differs between the runs is the domain decomposition — i.e. the order in which
 pairwise and reverse-communicated ghost forces are reduced. That difference is
-pure floating-point associativity. Measured worst case over 4000 steps:
+pure floating-point associativity. Measured worst case over 4000 steps and both
+bin sizes:
 
 ```
 per-atom  : pos 6.0e-17 , vel 7.8e-14
@@ -83,5 +89,5 @@ The binary is the stock plugin wiring (`CorePlugins` + `GranularDefaultPlugins`)
 — no bench-specific code — and is built with the crate's default features
 (`mpi_backend` + `precision-double`), so the same binary serves the serial
 reference and the `mpiexec` runs. Everything that varies between runs (the
-`[comm]` processor grid, step count, dump cadence, output dir) is composed from
+`[comm]` processor grid, bin size, step count, dump cadence, output dir) is composed from
 the declarative `config.toml` by the driver.

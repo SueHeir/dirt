@@ -396,8 +396,8 @@ pub fn contact_force_core_views(
         let tag_j = atoms.tag[j];
         let sign: f64 = if tag_i < tag_j { 1.0 } else { -1.0 };
 
-        // Look up existing spring/history (single search, reused for write-back).
-        let entry_idx = history.contacts[i].iter().position(|(t, _, _)| *t == tag_j);
+        // Index of the stored history on row `i`, reused for write-back.
+        let entry_idx = history.claim(i, j, tag_i, tag_j, newton);
         let mut stored = match entry_idx {
             Some(idx) => history.contacts[i][idx].1,
             None => zero_contact_history(),
@@ -657,7 +657,7 @@ pub fn contact_force_core_views(
         let mut roll_disp_x = sign * stored[3];
         let mut roll_disp_y = sign * stored[4];
         let mut roll_disp_z = sign * stored[5];
-        let mut twist_disp = sign * stored[6];
+        let mut twist_disp = stored[6];
 
         if mu_r > 0.0 {
             let roll_mag = (roll_x * roll_x + roll_y * roll_y + roll_z * roll_z).sqrt();
@@ -887,7 +887,7 @@ pub fn contact_force_core_views(
         new_spring[3] = sign * roll_disp_x;
         new_spring[4] = sign * roll_disp_y;
         new_spring[5] = sign * roll_disp_z;
-        new_spring[6] = sign * twist_disp;
+        new_spring[6] = twist_disp;
         new_spring[7] = contact_radius;
         match entry_idx {
             Some(idx) => {
@@ -901,9 +901,7 @@ pub fn contact_force_core_views(
     // Prune stale contacts (skipped on the Interior pass; the Boundary pass prunes
     // once after both passes have marked their active contacts).
     if pass != ForcePass::Interior {
-        for i in 0..nlocal {
-            history.contacts[i].retain(|(_, _, active)| *active);
-        }
+        history.prune(nlocal);
     }
 
     // Debug: check total force + torque on all atoms (local + ghost).
@@ -1113,7 +1111,7 @@ pub fn hooke_contact_force(
             let tag_j = atoms.tag[j];
             let sign: f64 = if tag_i < tag_j { 1.0 } else { -1.0 };
 
-            let entry_idx = history.contacts[i].iter().position(|(t, _, _)| *t == tag_j);
+            let entry_idx = history.claim(i, j, tag_i, tag_j, newton);
             let stored = match entry_idx {
                 Some(idx) => history.contacts[i][idx].1,
                 None => zero_contact_history(),
@@ -1239,7 +1237,7 @@ pub fn hooke_contact_force(
             let mut roll_disp_x = sign * stored[3];
             let mut roll_disp_y = sign * stored[4];
             let mut roll_disp_z = sign * stored[5];
-            let mut twist_disp = sign * stored[6];
+            let mut twist_disp = stored[6];
 
             // Rolling resistance
             if mu_r > 0.0 {
@@ -1443,7 +1441,7 @@ pub fn hooke_contact_force(
             new_spring[3] = sign * roll_disp_x;
             new_spring[4] = sign * roll_disp_y;
             new_spring[5] = sign * roll_disp_z;
-            new_spring[6] = sign * twist_disp;
+            new_spring[6] = twist_disp;
             new_spring[7] = contact_radius;
             match entry_idx {
                 Some(idx) => {
@@ -1454,8 +1452,6 @@ pub fn hooke_contact_force(
             }
         }
 
-        for i in 0..nlocal {
-            history.contacts[i].retain(|(_, _, active)| *active);
-        }
+        history.prune(nlocal);
     });
 }

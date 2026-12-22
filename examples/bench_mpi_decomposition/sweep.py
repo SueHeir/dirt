@@ -38,6 +38,11 @@ as a wrong global count or tag set):
   (`Comm: processors ...` on stdout), and non-vacuity: the gas actually moved,
   carried live dissipative contacts (KE decayed), and stayed finite.
 
+The comparison is repeated at each bin size in BIN_SIZES. At 0.0022 m the bins of
+a 2-rank run line up with the serial bins, so both runs list every pair in the same
+order; at 0.0008 m they do not, so contacts change owner between ranks and their
+tangential history must follow.
+
 The neighbor list is rebuilt every step with the cache re-sort disabled
 (`[neighbor] every=1 check=false sort_every=0`) so the ONLY difference between
 the runs is the decomposition — the reduction/summation order across rank
@@ -51,6 +56,7 @@ Exit:  0 iff every check passes (and prints "ALL CHECKS PASSED").
 """
 
 import os
+import re
 import sys
 import glob
 import math
@@ -70,6 +76,7 @@ MARKER = "# === SWEEP CONTROL BELOW"
 
 TOTAL_STEPS = 4000     # integration steps (0 .. TOTAL_STEPS-1)
 DUMP_INTERVAL = 500    # gather + dump a global frame every this many steps
+BIN_SIZES = [0.0022, 0.0008]  # requested [neighbor] bin_size (m)
 DT = 1.0e-6            # timestep (s) — identical across every decomposition
 TOL = 1e-9             # FP-associativity floor for per-atom + conservation agreement
 
@@ -99,7 +106,10 @@ def physics_prefix():
     return text[:idx]
 
 
-def write_config(name, px, py, pz, outdir):
+def write_config(work, name, px, py, pz, outdir, bin_size):
+    prefix, replaced = re.subn(r"(?m)^bin_size = \S+", f"bin_size = {bin_size}", physics_prefix())
+    if replaced != 1:
+        sys.exit(f"ERROR: expected one bin_size line in {BASE_CONFIG}, found {replaced}")
     control = (
         f"[comm]\n"
         f"processors_x = {px}\n"
@@ -117,9 +127,9 @@ def write_config(name, px, py, pz, outdir):
         f"thermo = 100000\n"
         f"save_at_end = true\n"
     )
-    path = os.path.join(WORK, f"config_{name}.toml")
+    path = os.path.join(work, f"config_{name}.toml")
     with open(path, "w") as f:
-        f.write(physics_prefix())
+        f.write(prefix)
         f.write(control)
     return path
 
@@ -136,8 +146,8 @@ def build():
     )
 
 
-def run(cfg_path, tag, nranks):
-    log = os.path.join(WORK, f"{tag}.log")
+def run(work, cfg_path, tag, nranks):
+    log = os.path.join(work, f"{tag}.log")
     cmd = [BIN, cfg_path] if nranks == 1 else ["mpiexec", "-n", str(nranks), BIN, cfg_path]
     with open(log, "w") as lf:
         proc = subprocess.run(cmd, cwd=REPO_ROOT, stdout=lf, stderr=subprocess.STDOUT)
@@ -357,25 +367,19 @@ def write_delta_plot(rows):
 
 # ── main ─────────────────────────────────────────────────────────────────────
 
-def main():
-    if shutil.which("mpiexec") is None:
-        sys.exit("ERROR: mpiexec not found on PATH (needed for the multi-rank runs)")
-    if shutil.which("cargo") is None and not os.path.exists(BIN):
-        sys.exit("ERROR: cargo not found and no prebuilt binary")
-    build()
-
-    if os.path.isdir(WORK):
-        shutil.rmtree(WORK)
-    os.makedirs(WORK)
+def compare_decompositions(bin_size):
+    """Gate every decomposition at one bin size; return (passed, total, plot rows)."""
+    work = os.path.join(WORK, f"bin_{bin_size}")
+    os.makedirs(work)
 
     # Run every decomposition of the same seeded config.
     logs = {}
     outdirs = {}
     for (name, px, py, pz, nranks) in DECOMPS:
-        outdir = os.path.join(WORK, name)
-        cfg = write_config(name, px, py, pz, outdir)
-        print(f"Running {name} ({px}x{py}x{pz}, {nranks} rank(s), {TOTAL_STEPS} steps) ...")
-        logs[name] = run(cfg, name, nranks)
+        outdir = os.path.join(work, name)
+        cfg = write_config(work, name, px, py, pz, outdir, bin_size)
+        print(f"Running {name} ({px}x{py}x{pz}, {nranks} rank(s), bin {bin_size}, {TOTAL_STEPS} steps) ...")
+        logs[name] = run(work, cfg, name, nranks)
         outdirs[name] = outdir
 
     # Load every gathered frame, keyed by step, for each decomposition.
@@ -402,7 +406,7 @@ def main():
         print(f"  {name:<34}{'PASS' if ok else 'FAIL'}   {detail}")
         return ok
 
-    print("\nMPI domain-decomposition cross-rank correctness")
+    print(f"\nMPI domain-decomposition cross-rank correctness, bin_size = {bin_size}")
     print(f"  reference = {ref_name} (1x1x1), N = {n_expected} atoms, "
           f"{len(ref_steps)} frames, final step = {final_step}")
     print("-" * 78)
@@ -490,7 +494,29 @@ def main():
     print(f"Worst per-atom: pos {worst_overall_pos:.2e}, vel {worst_overall_vel:.2e}  |  "
           f"momentum drift {worst_mom_drift:.2e}, match {worst_mom_match:.2e}  |  "
           f"KE match {worst_ke_match:.2e}   (all << {TOL:.0e} FP floor)")
-    write_delta_plot(plot_rows)
+    return passed, total, plot_rows
+
+
+def main():
+    if shutil.which("mpiexec") is None:
+        sys.exit("ERROR: mpiexec not found on PATH (needed for the multi-rank runs)")
+    if shutil.which("cargo") is None and not os.path.exists(BIN):
+        sys.exit("ERROR: cargo not found and no prebuilt binary")
+    build()
+
+    if os.path.isdir(WORK):
+        shutil.rmtree(WORK)
+    os.makedirs(WORK)
+
+    results = [compare_decompositions(bin_size) for bin_size in BIN_SIZES]
+    passed = sum(r[0] for r in results)
+    total = sum(r[1] for r in results)
+
+    # Plot the worst bin size for each decomposition.
+    write_delta_plot([
+        {k: v if k == "name" else max(row[k] for row in rows) for k, v in rows[0].items()}
+        for rows in zip(*(r[2] for r in results))
+    ])
     print(f"\nResult: {passed}/{total} checks passed")
     if passed == total:
         print("ALL CHECKS PASSED")
