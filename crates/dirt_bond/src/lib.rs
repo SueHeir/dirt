@@ -190,10 +190,10 @@ use dirt_schedule::{
 };
 use soil_core::{
     Atom, AtomData, BondEntry, BondStore, CommResource, Config, Domain, Optional,
-    ParticleSimScheduleSet, ParticlesWith, Read, ScheduleSetupSet, VirialStress,
+    ParticleSimScheduleSet, ParticlesWith, Read, RunState, ScheduleSetupSet, VirialStress,
     VirialStressPlugin, Write, NEIGHBOR_SETUP,
 };
-use soil_print::Thermo;
+use soil_print::{RestartConfig, Thermo};
 
 pub mod breakage;
 pub mod plasticity;
@@ -905,15 +905,23 @@ impl Plugin for DemBondPlugin {
         app.add_resource(BondBreakage::default());
         app.add_resource(BondPlasticity::default());
         soil_core::register_atom_data!(app, BondHistoryStore::new());
+        app.add_resource(BondsRestored(false));
+        // Setup systems of one set run in registration order, so this precedes bond creation.
+        app.add_setup_system(
+            detect_restored_bonds.run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
+        );
         app.add_setup_system(
             auto_bond_touching
                 .label(AUTO_BOND)
+                .run_if(bonds_are_new)
                 .run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
         app.add_setup_system(
             load_bonds_from_file
                 .label(LOAD_BONDS)
+                .run_if(bonds_are_new)
                 .run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
@@ -968,6 +976,29 @@ impl Plugin for DemBondPlugin {
 }
 
 // ── Setup systems ───────────────────────────────────────────────────────────
+
+/// Whether a checkpoint supplied the bonds, so that none may be created at setup.
+struct BondsRestored(bool);
+
+fn detect_restored_bonds(
+    particles: ParticlesWith<'_, Read<BondStore>>,
+    restart: Option<Res<RestartConfig>>,
+    run_state: Option<Res<RunState>>,
+    comm: Res<CommResource>,
+    mut restored: ResMut<BondsRestored>,
+) {
+    if !restart.is_some_and(|config| config.read) {
+        return;
+    }
+    // Without a checkpoint file, `read` falls back to a fresh start at step 0 without bonds.
+    let local = run_state.is_some_and(|state| state.total_cycle > 0)
+        || particles.with(|bonds| bonds.bonds.iter().any(|row| !row.is_empty()));
+    restored.0 = comm.all_reduce_sum_f64(f64::from(local)) > 0.0;
+}
+
+fn bonds_are_new(restored: Res<BondsRestored>) -> bool {
+    !restored.0
+}
 
 /// Auto-bond initially touching particles at setup time. Uses periodic
 /// minimum-image distances on axes flagged periodic in `Domain`, so a
