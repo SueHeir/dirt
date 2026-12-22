@@ -47,8 +47,8 @@ use serde::Deserialize;
 
 use dirt_schedule::{ADD_FORCE, SET_FORCE};
 use soil_core::{
-    Accum, Atom, CommResource, Config, GroupDef, GroupRegistry, Optional, ParticleSimScheduleSet,
-    ParticlesWith, Real, ScheduleSetupSet, Write,
+    group_includes, Accum, Atom, CommResource, Config, GroupDef, GroupRegistry, Optional,
+    ParticleSimScheduleSet, ParticlesWith, Real, ScheduleSetupSet, Write,
 };
 use soil_print::Thermo;
 
@@ -125,6 +125,9 @@ pub struct SetForceDef {
 /// (PostForce), it zeros the force so that FinalIntegration does not alter
 /// the velocity. The result is that group atoms translate at a constant rate
 /// regardless of applied forces.
+///
+/// A particle inserted during the run keeps its insertion velocity for its first
+/// step and takes the prescribed velocity from the next.
 ///
 /// # TOML Configuration
 ///
@@ -648,7 +651,7 @@ fn apply_move_linear_pre(
     for def in &registry.move_linears {
         let group = groups.expect(&def.group);
         for i in 0..nlocal {
-            if group.mask[i] {
+            if group_includes(Some(&group.mask), i) {
                 atoms.vel[i][0] = def.vx as Real;
                 atoms.vel[i][1] = def.vy as Real;
                 atoms.vel[i][2] = def.vz as Real;
@@ -668,7 +671,7 @@ fn apply_add_force(
     for def in &registry.add_forces {
         let group = groups.expect(&def.group);
         for i in 0..nlocal {
-            if group.mask[i] {
+            if group_includes(Some(&group.mask), i) {
                 atoms.force[i][0] += def.fx as Accum;
                 atoms.force[i][1] += def.fy as Accum;
                 atoms.force[i][2] += def.fz as Accum;
@@ -688,7 +691,7 @@ fn apply_set_force(
     for def in &registry.set_forces {
         let group = groups.expect(&def.group);
         for i in 0..nlocal {
-            if group.mask[i] {
+            if group_includes(Some(&group.mask), i) {
                 atoms.force[i][0] = def.fx as Accum;
                 atoms.force[i][1] = def.fy as Accum;
                 atoms.force[i][2] = def.fz as Accum;
@@ -714,7 +717,7 @@ fn apply_freeze(
         for def in &registry.freezes {
             let group = groups.expect(&def.group);
             for i in 0..nlocal {
-                if group.mask[i] {
+                if group_includes(Some(&group.mask), i) {
                     atoms.vel[i] = [0.0; 3];
                     atoms.force[i] = [0.0; 3];
                     if let Some(ref mut dem) = dem_opt {
@@ -745,7 +748,7 @@ fn apply_move_linear_post(
     for def in &registry.move_linears {
         let group = groups.expect(&def.group);
         for i in 0..nlocal {
-            if group.mask[i] {
+            if group_includes(Some(&group.mask), i) {
                 atoms.force[i][0] = 0.0;
                 atoms.force[i][1] = 0.0;
                 atoms.force[i][2] = 0.0;
@@ -766,7 +769,7 @@ fn apply_viscous(
         let group = groups.expect(&def.group);
         let gamma = def.gamma;
         for i in 0..nlocal {
-            if group.mask[i] {
+            if group_includes(Some(&group.mask), i) {
                 atoms.force[i][0] -= (gamma * atoms.vel[i][0] as f64) as Accum;
                 atoms.force[i][1] -= (gamma * atoms.vel[i][1] as f64) as Accum;
                 atoms.force[i][2] -= (gamma * atoms.vel[i][2] as f64) as Accum;
@@ -803,7 +806,7 @@ fn apply_cundall(
             let gamma_l = def.gamma_l;
             let gamma_a = def.gamma_a;
             for i in 0..nlocal {
-                if !group.mask[i] {
+                if !group_includes(Some(&group.mask), i) {
                     continue;
                 }
                 // Linear force: F_k *= 1 - gamma_l * sign(F_k * v_k).
@@ -844,7 +847,7 @@ fn apply_nve_limit(
         let group = groups.expect(&def.group);
         let vmax = def.max_displacement / dt;
         for i in 0..nlocal {
-            if !group.mask[i] {
+            if !group_includes(Some(&group.mask), i) {
                 continue;
             }
             let vx = atoms.vel[i][0] as f64;
