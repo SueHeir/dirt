@@ -26,7 +26,7 @@
 //! F_n = (K_n · δ  +  γ_n · v_n) · n̂,     δ = |r_ij| − r₀
 //! ```
 //!
-//! **Shear force** (history-dependent, Δs re-projected ⊥ to current n̂ each step):
+//! **Shear force** (history-dependent, Δs turned with the bond and kept ⊥ to n̂):
 //!
 //! ```text
 //! F_t  = K_t · Δs  +  γ_t · v_t
@@ -50,6 +50,9 @@
 //! ```text
 //! M_bend = K_bend · (Δθ − (Δθ · n̂) n̂)  +  γ_bend · (ω_rel − (ω_rel · n̂) n̂)
 //! ```
+//!
+//! Δs, Δθ, and the plastic-bending anchor are stored in the lab frame and turned with
+//! the bond each step: by the rotation of n̂, then by the pair's mean spin about n̂.
 //!
 //! Both moments applied as **+M on atom i, −M on atom j**, which damps
 //! relative rotation (matches LIGGGHTS/Fortran BPM convention).
@@ -539,9 +542,10 @@ impl Default for BondConfig {
 /// Per-bond history: accumulated shear displacement, total rotation angle,
 /// per-bond sampled failure thresholds, and plastic-state vectors.
 ///
-/// `delta_t` is re-projected perpendicular to the current bond axis each step.
-/// `delta_theta` is a running integral of `ω_rel · dt`; its split into twist
-/// (along n̂) and bending (⊥ n̂) components is done on-the-fly each step.
+/// `delta_t`, `delta_theta` and `theta_p_bend` are lab-frame vectors that turn with the
+/// bond each step; `axis` is the bond direction they were last expressed in.
+/// `delta_theta` integrates `ω_rel · dt`; its split into twist (along n̂) and
+/// bending (⊥ n̂) components is done on-the-fly each step.
 /// `thresholds` are drawn once at bond creation from
 /// [`breakage::ThresholdDistribution`] and never resampled; their meaning
 /// depends on the active criterion (see [`breakage::BondThresholds`]).
@@ -570,6 +574,52 @@ pub struct BondHistoryEntry {
     pub theta_max_bend: f64,
     /// Largest `|ε_axial|` ever reached on this bond (≥ 0).
     pub eps_max_axial: f64,
+    /// Unit bond axis at the last force evaluation, lower to higher tag; zero before the first.
+    pub axis: [f64; 3],
+}
+
+/// Rotation of a bond frame over one step: `from` onto `to`, then a spin about `to`.
+struct BondRotation {
+    tilt: [f64; 3],
+    cos_tilt: f64,
+    axis: [f64; 3],
+    sin_spin: f64,
+    cos_spin: f64,
+}
+
+impl BondRotation {
+    fn new(from: [f64; 3], to: [f64; 3], spin: f64) -> Self {
+        let (sin_spin, cos_spin) = spin.sin_cos();
+        BondRotation {
+            tilt: cross(from, to),
+            cos_tilt: dot(from, to),
+            axis: to,
+            sin_spin,
+            cos_spin,
+        }
+    }
+
+    fn apply(&self, v: [f64; 3]) -> [f64; 3] {
+        // Rodrigues' formula twice; 1 + cos_tilt vanishes only if the bond reverses in one step.
+        let side = cross(self.tilt, v);
+        let along = dot(self.tilt, v) / (1.0 + self.cos_tilt).max(f64::EPSILON);
+        let v = [0, 1, 2].map(|d| v[d] * self.cos_tilt + side[d] + self.tilt[d] * along);
+        let side = cross(self.axis, v);
+        let along = dot(self.axis, v) * (1.0 - self.cos_spin);
+        [0, 1, 2].map(|d| v[d] * self.cos_spin + side[d] * self.sin_spin + self.axis[d] * along)
+    }
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// Per-atom list of [`BondHistoryEntry`], kept in sync with [`BondStore`].
@@ -626,12 +676,13 @@ impl AtomData for BondHistoryStore {
         self.history[..n].clone_from_slice(&new_history);
     }
 
-    /// Wire format: `[count, (partner_tag, dt[3], dθ[3], thr[4], θ_p_bend[3],
-    /// ε_p_axial, θ_max_bend, ε_max_axial) × count]` — `1 + 17 × count` f64s.
+    /// Wire format: `[-count, (partner_tag, dt[3], dθ[3], thr[4], θ_p_bend[3],
+    /// ε_p_axial, θ_max_bend, ε_max_axial, axis[3]) × count]` — `1 + 20 × count` f64s.
+    /// A positive count marks checkpoints without `axis`, 17 values per bond.
     fn pack(&self, i: usize, buf: &mut Vec<f64>) {
         if i < self.history.len() {
             let list = &self.history[i];
-            buf.push(list.len() as f64);
+            buf.push(-(list.len() as f64));
             for e in list {
                 buf.push(e.partner_tag as f64);
                 buf.push(e.delta_t[0]);
@@ -650,6 +701,7 @@ impl AtomData for BondHistoryStore {
                 buf.push(e.eps_p_axial);
                 buf.push(e.theta_max_bend);
                 buf.push(e.eps_max_axial);
+                buf.extend_from_slice(&e.axis);
             }
         } else {
             buf.push(0.0);
@@ -657,7 +709,8 @@ impl AtomData for BondHistoryStore {
     }
 
     unsafe fn unpack(&mut self, buf: &[f64]) -> usize {
-        let count = buf[0] as usize;
+        let has_axis = buf[0] < 0.0;
+        let count = buf[0].abs() as usize;
         let mut list = Vec::with_capacity(count);
         let mut pos = 1;
         for _ in 0..count {
@@ -669,6 +722,12 @@ impl AtomData for BondHistoryStore {
             let eps_p_axial = buf[pos + 14];
             let theta_max_bend = buf[pos + 15];
             let eps_max_axial = buf[pos + 16];
+            pos += 17;
+            let mut axis = [0.0; 3];
+            if has_axis {
+                axis.copy_from_slice(&buf[pos..pos + 3]);
+                pos += 3;
+            }
             list.push(BondHistoryEntry {
                 partner_tag,
                 delta_t,
@@ -678,8 +737,8 @@ impl AtomData for BondHistoryStore {
                 eps_p_axial,
                 theta_max_bend,
                 eps_max_axial,
+                axis,
             });
-            pos += 17;
         }
         self.history.push(list);
         pos
@@ -1205,6 +1264,7 @@ pub fn init_bond_history(
                         eps_p_axial: 0.0,
                         theta_max_bend: 0.0,
                         eps_max_axial: 0.0,
+                        axis: [0.0; 3],
                     });
                 }
             }
@@ -1477,6 +1537,7 @@ pub fn bond_force(
                             eps_p_axial: 0.0,
                             theta_max_bend: 0.0,
                             eps_max_axial: 0.0,
+                            axis: [0.0; 3],
                         });
                         hist.history[i].len() - 1
                     }
@@ -1508,7 +1569,20 @@ pub fn bond_force(
                 let f_n_mag = f_n_cons_mag + gamma_n * v_n_s;
                 let f_n = [f_n_mag * nhat[0], f_n_mag * nhat[1], f_n_mag * nhat[2]];
 
-                // Shear: re-project Δs ⊥ to new n̂, then integrate.
+                // Turn the stored vectors with the bond.
+                {
+                    let h = &mut hist.history[i][h_idx];
+                    if h.axis != [0.0; 3] {
+                        let spin = 0.5 * dt * (dot(w_i, nhat) + dot(w_j, nhat));
+                        let turn = BondRotation::new(h.axis, nhat, spin);
+                        h.delta_t = turn.apply(h.delta_t);
+                        h.delta_theta = turn.apply(h.delta_theta);
+                        h.theta_p_bend = turn.apply(h.theta_p_bend);
+                    }
+                    h.axis = nhat;
+                }
+
+                // Shear: keep Δs ⊥ to n̂, then integrate.
                 {
                     let h = &mut hist.history[i][h_idx];
                     let s_n =
@@ -2315,6 +2389,7 @@ Bonds
                 eps_p_axial: 0.0125,
                 theta_max_bend: 0.42,
                 eps_max_axial: 0.018,
+                axis: [0.6, 0.0, 0.8],
             },
             BondHistoryEntry {
                 partner_tag: 10,
@@ -2325,12 +2400,13 @@ Bonds
                 eps_p_axial: -0.005,
                 theta_max_bend: 3.7,
                 eps_max_axial: 0.05,
+                axis: [0.0, 1.0, 0.0],
             },
         ]);
 
         let mut buf = Vec::new();
         store.pack(0, &mut buf);
-        assert_eq!(buf.len(), 1 + 17 * 2);
+        assert_eq!(buf.len(), 1 + 20 * 2);
 
         let mut store2 = BondHistoryStore::new();
         // The fixture owns both the encoded record and the empty destination.
@@ -2348,6 +2424,23 @@ Bonds
         assert!((store2.history[0][1].eps_p_axial - (-0.005)).abs() < 1e-15);
         assert!((store2.history[0][0].theta_max_bend - 0.42).abs() < 1e-15);
         assert!((store2.history[0][1].eps_max_axial - 0.05).abs() < 1e-15);
+        assert_eq!(store2.history[0][0].axis, [0.6, 0.0, 0.8]);
+    }
+
+    #[test]
+    fn bond_history_reads_checkpoints_without_an_axis() {
+        let mut buf = vec![2.0];
+        for tag in [5.0, 10.0] {
+            buf.push(tag);
+            buf.extend((1..17).map(|v| v as f64));
+        }
+        let mut store = BondHistoryStore::new();
+        // SAFETY: the store is standalone and owns no matching core rows.
+        let consumed = unsafe { store.unpack(&buf) };
+        assert_eq!(consumed, buf.len());
+        let second = &store.history[0][1];
+        assert_eq!((second.partner_tag, second.eps_max_axial), (10, 16.0));
+        assert_eq!(second.axis, [0.0; 3]);
     }
 
     #[test]

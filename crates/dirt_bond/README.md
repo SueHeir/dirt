@@ -190,8 +190,8 @@ Newton's third law by construction. Moments follow the same ownership.
 touching pairs, or a loaded `Bonds` section). At creation its breakage
 thresholds are drawn once from `(tag_i, tag_j, seed)`, so the failure pattern is
 decomposition-independent and bit-reproducible. Each step the shear `Δs` and
-twist/bend `Δθ` accumulators (and any plastic anchors / max-strain history) are
-carried in `BondHistoryStore`, which survives MPI communication and atom
+twist/bend `Δθ` accumulators (and any plastic anchors) turn with the bond. They and
+the max-strain history are carried in `BondHistoryStore`, which survives MPI communication and atom
 reordering. When the active criterion trips, the bond is removed.
 
 > `bond_type` is parsed and stored on each bond entry but is **not currently
