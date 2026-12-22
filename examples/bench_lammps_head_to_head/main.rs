@@ -22,7 +22,7 @@ use dirt_atom::{DemAtom, MaterialTable, SQRT_5_6};
 use dirt_clump::{insert_clump, ClumpRegistry, MultisphereBodyStore};
 use dirt_core::dirt_fixes::FixesPlugin;
 use dirt_core::prelude::*;
-use dirt_core::soil_core::{self, register_atom_data, BondStore};
+use dirt_core::soil_core::{register_atom_data, BondStore};
 use dirt_schedule::{BOND_FORCE, CLUMP_INSERT};
 use serde::Deserialize;
 use soil_derive::AtomData;

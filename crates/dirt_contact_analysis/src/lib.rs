@@ -112,8 +112,8 @@ use dirt_atom::DemAtom;
 use dirt_schedule::{CONTACT_ANALYSIS, CONTACT_FORCE};
 use soil_core::Neighbor;
 use soil_core::{
-    register_atom_data, Atom, AtomData, CommResource, Config, Input, Optional,
-    ParticleSimScheduleSet, ParticlesWith, Read, RunState, Write as ParticleWrite,
+    register_atom_data, Atom, CommResource, Config, Input, Optional, ParticleSimScheduleSet,
+    ParticlesWith, Read, RunState, Write as ParticleWrite,
 };
 use soil_print::{DumpRegistry, Thermo};
 
