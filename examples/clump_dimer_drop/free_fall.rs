@@ -45,6 +45,17 @@ fn union_centre(spheres: &[([f64; 3], f64)]) -> [f64; 3] {
     sum.map(|s| s / count)
 }
 
+/// A `[[group]]` that holds the larger sphere of [`UNEQUAL_DIMER`].
+macro_rules! large_sphere {
+    () => {
+        r#"
+[[group]]
+name = "large"
+region = { type = "block", min = [0.0, 0.0, 0.0], max = [0.03, 0.06, 0.06] }
+"#
+    };
+}
+
 struct Case {
     spheres: &'static [([f64; 3], f64)],
     ranks: usize,
@@ -244,9 +255,11 @@ fn child() {
     if std::env::var_os(CLUMP_FIRST).is_some() {
         app.add_plugins(ClumpPlugin)
             .add_plugins(FixesPlugin)
+            .add_plugins(SoilFixesPlugin)
             .add_plugins(GravityPlugin);
     } else {
         app.add_plugins(GravityPlugin)
+            .add_plugins(SoilFixesPlugin)
             .add_plugins(FixesPlugin)
             .add_plugins(ClumpPlugin);
     }
@@ -304,12 +317,16 @@ fn fixes_that_hold_a_clump_also_hold_its_weight() {
         "[[freeze]]\ngroup = \"all\"",
         "[[setforce]]\ngroup = \"all\"",
         "[[move_linear]]\ngroup = \"all\"",
+        "[[pin]]\ngroup = \"all\"",
     ] {
-        let case = Case {
-            extra,
-            ..Case::new(UNEQUAL_DIMER)
-        };
-        assert_motion(&case, 0.0);
+        for clump_first in [false, true] {
+            let case = Case {
+                extra,
+                clump_first,
+                ..Case::new(UNEQUAL_DIMER)
+            };
+            assert_motion(&case, 0.0);
+        }
     }
 }
 
@@ -323,18 +340,16 @@ fn cundall_damping_scales_the_weight_without_turning_the_clump() {
 }
 
 #[test]
-fn freezing_one_sphere_removes_only_its_share_of_the_weight() {
-    let case = Case {
-        extra: r#"
-[[group]]
-name = "large"
-region = { type = "block", min = [0.0, 0.0, 0.0], max = [0.03, 0.06, 0.06] }
-
-[[freeze]]
-group = "large"
-"#,
-        ..Case::new(UNEQUAL_DIMER)
-    };
+fn holding_one_sphere_removes_only_its_share_of_the_weight() {
     let small_share = 1.5_f64.powi(3) / (2.0_f64.powi(3) + 1.5_f64.powi(3));
-    assert_motion(&case, small_share * G);
+    for extra in [
+        concat!(large_sphere!(), "[[freeze]]\ngroup = \"large\""),
+        concat!(large_sphere!(), "[[pin]]\ngroup = \"large\""),
+    ] {
+        let case = Case {
+            extra,
+            ..Case::new(UNEQUAL_DIMER)
+        };
+        assert_motion(&case, small_share * G);
+    }
 }

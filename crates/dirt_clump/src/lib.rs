@@ -147,9 +147,11 @@ use soil_derive::AtomData;
 
 use soil_core::{
     register_atom_data, Accum, Atom, AtomData, AtomDataRegistry, CommResource, CommState, Config,
-    Domain, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError, ParticlesWith,
-    Read, Real, Region, RunState, ScheduleSetupSet, Write, EXCHANGE, REVERSE_SEND_FORCE,
+    Domain, GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
+    ParticlesWith, Read, Real, Region, RunState, ScheduleSetupSet, Write, EXCHANGE,
+    REVERSE_SEND_FORCE,
 };
+use soil_fixes::PinRegistry;
 
 #[cfg(feature = "mpi_backend")]
 use soil_core::CommTopology;
@@ -892,6 +894,17 @@ fn unpack_bodies_from_msg(msg: &[f64], bodies: &mut Vec<MultisphereBody>) {
 #[cfg(not(feature = "mpi_backend"))]
 fn exchange_bodies() {}
 
+/// Removes the central force of pinned atoms, whose `Atom::force` SOIL's `[[pin]]` has zeroed.
+fn release_pinned(central: &mut CentralForce, pins: &PinRegistry, groups: &GroupRegistry) {
+    for pin in &pins.pins {
+        for (i, &pinned) in groups.expect(&pin.group).mask.iter().enumerate() {
+            if pinned {
+                central.remove(i);
+            }
+        }
+    }
+}
+
 /// Aggregate forces from sub-sphere atoms onto their parent body.
 ///
 /// For each sub-sphere with `body_id > 0`:
@@ -905,7 +918,12 @@ pub fn aggregate_clump_forces(
     mut bodies: ResMut<MultisphereBodyStore>,
     particles: ParticlesWith<'_, (Write<DemAtom>, Optional<Read<ClumpAtom>>)>,
     mut central: Option<ResMut<CentralForce>>,
+    pins: Option<Res<PinRegistry>>,
+    groups: Option<Res<GroupRegistry>>,
 ) {
+    if let (Some(central), Some(pins), Some(groups)) = (&mut central, &pins, &groups) {
+        release_pinned(central, pins, groups);
+    }
     particles.with(|(mut dem, clump)| {
         let clump = match clump {
             Some(c) => c,

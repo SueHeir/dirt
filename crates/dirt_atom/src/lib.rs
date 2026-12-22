@@ -1532,7 +1532,8 @@ pub fn same_body(dem: &DemAtom, i: usize, j: usize) -> bool {
 /// Part of each local atom's force that acts at the centre of mass of its rigid body.
 ///
 /// The force is also in `Atom::force`; body aggregation gives this part no lever arm.
-/// A fix that overwrites or rescales `Atom::force` before aggregation must do the same here.
+/// A fix that overwrites or rescales `Atom::force` before aggregation must do the same here;
+/// `dirt_clump/tests/fixes_on_clumps.rs` checks every fix for this.
 #[derive(Default)]
 pub struct CentralForce {
     force: Vec<[Accum; 3]>,
