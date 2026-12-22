@@ -139,6 +139,25 @@ slope_multipliers  = [0.5, 0.1, 0.0]
 # format = "lammps_data"
 ```
 
+## Restart
+
+With `[restart] read = true`, the checkpoint decides which bonds exist:
+
+| Checkpoint | `auto_bond` and `file` |
+|---|---|
+| holds bonds | ignored; exactly those bonds are kept |
+| holds none, and bonds were never configured before it | create the bonds, once |
+| holds none, but bonds were configured before it | ignored; broken bonds stay broken |
+| holds none, and is too old to record whether bonds were asked for | ignored |
+
+The second row lets a pack settle without bonds and be cemented at a restart. The
+settling run must already include `DemBondPlugin`. As on a fresh start, only pairs
+whose two particles are on the same rank are bonded.
+
+All ranks take the same decision. Rank 0 prints a line whenever `auto_bond` or
+`file` is ignored. Add `DemBondPlugin` after the plugin that loads the checkpoint
+(`PrintPlugin`, part of `CorePlugins`); a restart in the other order is an error.
+
 ## Usage
 
 This crate exports `DemBondPlugin` (and `BondConfig`, the breakage/plasticity

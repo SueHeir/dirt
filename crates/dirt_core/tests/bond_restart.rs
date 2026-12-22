@@ -1,4 +1,4 @@
-//! A restart must take its bonds from the checkpoint and create none.
+//! A restart keeps the bonds of its checkpoint and creates bonds only if none were ever asked for.
 //!
 //! MPI allows calls from one thread only, so this file has a single `#[test]`.
 
@@ -30,7 +30,7 @@ impl Case {
         Case(dir)
     }
 
-    fn app(&self, bonds: &str, read: bool) -> App {
+    fn app(&self, bonds: &str, read: bool, interval: usize) -> App {
         let dir = self.0.display();
         let mut app = App::new();
         app.add_resource(Config::from_str(&format!(
@@ -80,8 +80,7 @@ read = {read}
 [run]
 steps = 1000
 dt = 1.0e-6
-"#,
-            interval = if read { 0 } else { 100 },
+"#
         )));
         app.add_resource(Input {
             filename: "bonds.toml".to_string(),
@@ -119,33 +118,71 @@ fn bonds(app: &App) -> Vec<(u32, u32)> {
     bonds
 }
 
-fn assert_restart_keeps_bonds(name: &str, config: impl Fn(&Case) -> String) {
-    let pair = [(0, 1), (1, 0)];
+const AUTO: &str = "auto_bond = true";
+/// Breaks a bond as soon as it stretches.
+const BRITTLE: &str =
+    r#"breakage = { kind = "axial_strain", tensile = { kind = "constant", value = 1.0e-15 } }"#;
+
+const PAIR: [(u32, u32); 2] = [(0, 1), (1, 0)];
+/// The pair and the visitor, once it touches the pair.
+const ALL_THREE: [(u32, u32); 4] = [(0, 1), (1, 0), (1, 2), (2, 1)];
+
+fn from_file(case: &Case) -> String {
+    let dir = case.0.display();
+    format!("file = \"{dir}/beads.data\"\nformat = \"lammps_data\"")
+}
+
+/// Runs `steps` steps with a checkpoint every 100.
+fn run(case: &Case, bonds: &str, read: bool, steps: usize) -> App {
+    let mut app = case.app(bonds, read, 100);
+    for _ in 0..steps {
+        app.run();
+    }
+    app
+}
+
+fn checkpointed_bonds_are_not_created_again(name: &str, config: impl Fn(&Case) -> String) {
     let case = Case::new(name);
     let config = config(&case);
-
-    let mut app = case.app(&config, true);
-    assert_eq!(bonds(&app), pair, "no checkpoint yet: a fresh start");
-    app.run();
+    let fresh = case.app(&config, true, 0);
+    assert_eq!(bonds(&fresh), PAIR, "no checkpoint yet: a fresh start");
 
     for steps in [1, 201] {
-        let mut app = case.app(&config, false);
-        for _ in 0..steps {
-            app.run();
+        assert_eq!(bonds(&run(&case, &config, false, steps)), PAIR);
+        for restart in [config.as_str(), AUTO, ""] {
+            let restarted = case.app(restart, true, 0);
+            assert_eq!(bonds(&restarted), PAIR, "{restart}: step {}", steps - 1);
         }
-        assert_eq!(bonds(&app), pair);
-        let restarted = case.app(&config, true);
-        assert_eq!(bonds(&restarted), pair, "checkpoint of step {}", steps - 1);
     }
 }
 
+fn bonds_first_asked_for_at_a_restart_are_created_once(
+    name: &str,
+    config: impl Fn(&Case) -> String,
+    expected: &[(u32, u32)],
+) {
+    let case = Case::new(name);
+    let config = config(&case);
+    assert_eq!(bonds(&run(&case, "", false, 101)), []);
+    assert_eq!(bonds(&run(&case, "", true, 100)), []);
+    assert_eq!(bonds(&run(&case, &config, true, 100)), expected);
+    assert_eq!(bonds(&case.app(&config, true, 0)), expected);
+}
+
+fn broken_bonds_stay_broken() {
+    let case = Case::new("broken");
+    let brittle = format!("{AUTO}\n{BRITTLE}");
+    assert_eq!(bonds(&run(&case, &brittle, false, 301)), []);
+    assert_eq!(bonds(&run(&case, "", true, 100)), []);
+    assert_eq!(bonds(&case.app(AUTO, true, 0)), []);
+}
+
 #[test]
-fn checkpointed_bonds_are_not_created_again() {
-    assert_restart_keeps_bonds("auto", |_| "auto_bond = true".to_string());
-    assert_restart_keeps_bonds("file", |case| {
-        format!(
-            "file = \"{}/beads.data\"\nformat = \"lammps_data\"",
-            case.0.display()
-        )
-    });
+fn a_restart_follows_the_bonds_of_its_checkpoint() {
+    checkpointed_bonds_are_not_created_again("auto", |_| AUTO.to_string());
+    checkpointed_bonds_are_not_created_again("file", from_file);
+    broken_bonds_stay_broken();
+    let auto = |_: &Case| AUTO.to_string();
+    bonds_first_asked_for_at_a_restart_are_created_once("late_auto", auto, &ALL_THREE);
+    bonds_first_asked_for_at_a_restart_are_created_once("late_file", from_file, &PAIR);
 }

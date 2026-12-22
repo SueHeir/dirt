@@ -134,6 +134,21 @@
 //! slope_multipliers   = [0.5, 0.1, 0.0]
 //! ```
 //!
+//! ## Restart
+//!
+//! With `[restart] read = true`, the checkpoint decides which bonds exist:
+//!
+//! | Checkpoint | `auto_bond` and `file` |
+//! |---|---|
+//! | holds bonds | ignored; exactly those bonds are kept |
+//! | holds none, and bonds were never configured before it | create the bonds, once |
+//! | holds none, but bonds were configured before it | ignored; broken bonds stay broken |
+//! | holds none, and is too old to record whether bonds were asked for | ignored |
+//!
+//! All ranks take the same decision. Rank 0 prints a line whenever `auto_bond` or
+//! `file` is ignored. Add [`DemBondPlugin`] after the plugin that loads the checkpoint
+//! (`PrintPlugin`, part of `CorePlugins`); a restart in the other order is an error.
+//!
 //! ## Usage
 //!
 //! This crate exports [`DemBondPlugin`]. It does **not** depend on `dirt_core`;
@@ -190,7 +205,7 @@ use dirt_schedule::{
 };
 use soil_core::{
     Atom, AtomData, BondEntry, BondStore, CommResource, Config, Domain, Optional,
-    ParticleSimScheduleSet, ParticlesWith, Read, RunState, ScheduleSetupSet, VirialStress,
+    ParticleSimScheduleSet, ParticlesWith, Read, ScheduleSetupSet, VirialStress,
     VirialStressPlugin, Write, NEIGHBOR_SETUP,
 };
 use soil_print::{RestartConfig, Thermo};
@@ -209,7 +224,8 @@ use plasticity::{BondPlasticityModel, PlasticityConfig};
 #[serde(deny_unknown_fields)]
 pub struct BondConfig {
     /// When `true`, automatically bond all particle pairs whose centre-to-centre
-    /// distance is within `bond_tolerance × (R_i + R_j)` during setup.
+    /// distance is within `bond_tolerance × (R_i + R_j)` during setup. On a restart,
+    /// see [Restart](crate#restart).
     #[serde(default)]
     pub auto_bond: bool,
     /// Multiplier on sum-of-radii for auto-bond eligibility. Default: `1.001`.
@@ -292,7 +308,8 @@ pub struct BondConfig {
     #[serde(default)]
     pub plasticity: Option<PlasticityConfig>,
 
-    /// Path to a LAMMPS data file containing a `Bonds` section.
+    /// Path to a LAMMPS data file containing a `Bonds` section. On a restart,
+    /// see [Restart](crate#restart).
     pub file: Option<String>,
     /// File format identifier. Only `"lammps_data"` is supported.
     pub format: Option<String>,
@@ -622,10 +639,41 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Whether this run, or a run it restarted from, asked for bonds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum BondRequest {
+    /// The checkpoint predates this record.
+    Unknown,
+    Never,
+    Made,
+}
+
+impl BondRequest {
+    const ALL: [Self; 3] = [Self::Unknown, Self::Never, Self::Made];
+
+    /// First value of a packed row without bonds; its integer part is the bond count.
+    fn empty_row(self) -> f64 {
+        match self {
+            Self::Unknown => 0.0,
+            Self::Never => -0.25,
+            Self::Made => -0.5,
+        }
+    }
+
+    fn from_row(first: f64) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|request| request.empty_row() == first)
+            .unwrap_or(Self::Made)
+    }
+}
+
 /// Per-atom list of [`BondHistoryEntry`], kept in sync with [`BondStore`].
 pub struct BondHistoryStore {
     /// Outer index = local atom index; inner vec = one entry per bond on that atom.
     pub history: Vec<Vec<BondHistoryEntry>>,
+    /// Saved in every row; `None` until setup decides or a checkpoint row is read.
+    request: Option<BondRequest>,
 }
 
 impl BondHistoryStore {
@@ -633,6 +681,7 @@ impl BondHistoryStore {
     pub fn new() -> Self {
         BondHistoryStore {
             history: Vec::new(),
+            request: None,
         }
     }
 }
@@ -648,6 +697,7 @@ impl AtomData for BondHistoryStore {
     fn snapshot(&self) -> Box<dyn AtomData> {
         Box::new(BondHistoryStore {
             history: self.history.clone(),
+            request: self.request,
         })
     }
 
@@ -679,9 +729,9 @@ impl AtomData for BondHistoryStore {
     /// Wire format: `[-count, (partner_tag, dt[3], dθ[3], thr[4], θ_p_bend[3],
     /// ε_p_axial, θ_max_bend, ε_max_axial, axis[3]) × count]` — `1 + 20 × count` f64s.
     /// A positive count marks checkpoints without `axis`, 17 values per bond.
+    /// A row without bonds is the single value of `BondRequest::empty_row`.
     fn pack(&self, i: usize, buf: &mut Vec<f64>) {
-        if i < self.history.len() {
-            let list = &self.history[i];
+        if let Some(list) = self.history.get(i).filter(|list| !list.is_empty()) {
             buf.push(-(list.len() as f64));
             for e in list {
                 buf.push(e.partner_tag as f64);
@@ -704,11 +754,12 @@ impl AtomData for BondHistoryStore {
                 buf.extend_from_slice(&e.axis);
             }
         } else {
-            buf.push(0.0);
+            buf.push(self.request.unwrap_or(BondRequest::Unknown).empty_row());
         }
     }
 
     unsafe fn unpack(&mut self, buf: &[f64]) -> usize {
+        self.request = self.request.max(Some(BondRequest::from_row(buf[0])));
         let has_axis = buf[0] < 0.0;
         let count = buf[0].abs() as usize;
         let mut list = Vec::with_capacity(count);
@@ -905,23 +956,27 @@ impl Plugin for DemBondPlugin {
         app.add_resource(BondBreakage::default());
         app.add_resource(BondPlasticity::default());
         soil_core::register_atom_data!(app, BondHistoryStore::new());
-        app.add_resource(BondsRestored(false));
+        let after_checkpoint_loader = app.get_resource_ref::<RestartConfig>().is_some();
+        app.add_resource(BondCreation {
+            after_checkpoint_loader,
+            allowed: true,
+        });
         // Setup systems of one set run in registration order, so this precedes bond creation.
         app.add_setup_system(
-            detect_restored_bonds.run_if(first_stage_only()),
+            decide_bond_creation.run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
         app.add_setup_system(
             auto_bond_touching
                 .label(AUTO_BOND)
-                .run_if(bonds_are_new)
+                .run_if(bond_creation_allowed)
                 .run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
         app.add_setup_system(
             load_bonds_from_file
                 .label(LOAD_BONDS)
-                .run_if(bonds_are_new)
+                .run_if(bond_creation_allowed)
                 .run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
@@ -977,27 +1032,69 @@ impl Plugin for DemBondPlugin {
 
 // ── Setup systems ───────────────────────────────────────────────────────────
 
-/// Whether a checkpoint supplied the bonds, so that none may be created at setup.
-struct BondsRestored(bool);
-
-fn detect_restored_bonds(
-    particles: ParticlesWith<'_, Read<BondStore>>,
-    restart: Option<Res<RestartConfig>>,
-    run_state: Option<Res<RunState>>,
-    comm: Res<CommResource>,
-    mut restored: ResMut<BondsRestored>,
-) {
-    if !restart.is_some_and(|config| config.read) {
-        return;
-    }
-    // Without a checkpoint file, `read` falls back to a fresh start at step 0 without bonds.
-    let local = run_state.is_some_and(|state| state.total_cycle > 0)
-        || particles.with(|bonds| bonds.bonds.iter().any(|row| !row.is_empty()));
-    restored.0 = comm.all_reduce_sum_f64(f64::from(local)) > 0.0;
+/// Whether setup may create the configured bonds.
+struct BondCreation {
+    after_checkpoint_loader: bool,
+    allowed: bool,
 }
 
-fn bonds_are_new(restored: Res<BondsRestored>) -> bool {
-    !restored.0
+/// Applies the [restart rule](crate#restart) to the checkpoint state of all ranks.
+fn decide_bond_creation(
+    particles: ParticlesWith<'_, (Read<BondStore>, Write<BondHistoryStore>)>,
+    bond_config: Res<BondConfig>,
+    restart: Option<Res<RestartConfig>>,
+    comm: Res<CommResource>,
+    mut creation: ResMut<BondCreation>,
+) {
+    assert!(
+        creation.after_checkpoint_loader || !restart.is_some_and(|config| config.read),
+        "[restart] read = true needs DemBondPlugin to be added after PrintPlugin or CorePlugins"
+    );
+    particles.with(|(bonds, mut history)| {
+        let entries: usize = bonds.bonds.iter().map(Vec::len).sum();
+        // Each bond is stored with both of its atoms.
+        let kept = comm.all_reduce_sum_f64(entries as f64) / 2.0;
+        // Later requests have lower row values; 1 stands for a rank that read no row.
+        let row = history.request.map_or(1.0, BondRequest::empty_row);
+        let row = comm.all_reduce_min_f64(row);
+        let saved = (row <= 0.0).then(|| BondRequest::from_row(row));
+
+        let wanted = bond_config.auto_bond || bond_config.file.is_some();
+        let refusal = refuse_bond_creation(saved, kept);
+        creation.allowed = refusal.is_none();
+        history.request = Some(if wanted || kept > 0.0 {
+            BondRequest::Made
+        } else {
+            saved.unwrap_or(BondRequest::Never)
+        });
+        if let Some(reason) = refusal.filter(|_| wanted && comm.rank() == 0) {
+            println!("DemBond: [bonds] auto_bond and file ignored on this restart: {reason}");
+        }
+    });
+}
+
+/// Why a restart may not create bonds, given the saved request and the number of saved bonds.
+fn refuse_bond_creation(saved: Option<BondRequest>, bonds: f64) -> Option<String> {
+    if bonds > 0.0 {
+        return Some(format!("kept the {bonds} bonds of the checkpoint"));
+    }
+    match saved {
+        None | Some(BondRequest::Never) => None,
+        Some(BondRequest::Made) => Some(
+            "bonds were configured before the checkpoint and none are left; \
+             broken bonds are not created again"
+                .to_string(),
+        ),
+        Some(BondRequest::Unknown) => Some(
+            "the checkpoint has no bonds and is too old to tell whether they broke; \
+             to bond this state, repeat the run that wrote it with this version of DIRT"
+                .to_string(),
+        ),
+    }
+}
+
+fn bond_creation_allowed(creation: Res<BondCreation>) -> bool {
+    creation.allowed
 }
 
 /// Auto-bond initially touching particles at setup time. Uses periodic
@@ -2472,6 +2569,59 @@ Bonds
         let second = &store.history[0][1];
         assert_eq!((second.partner_tag, second.eps_max_axial), (10, 16.0));
         assert_eq!(second.axis, [0.0; 3]);
+    }
+
+    /// Packs a row without bonds and reads it into a new store.
+    fn round_trip(request: Option<BondRequest>) -> Option<BondRequest> {
+        let mut store = BondHistoryStore::new();
+        store.history.push(Vec::new());
+        store.request = request;
+        let mut buf = Vec::new();
+        store.pack(0, &mut buf);
+        let mut read = BondHistoryStore::new();
+        // SAFETY: the store is standalone and owns no matching core rows.
+        assert_eq!(unsafe { read.unpack(&buf) }, 1);
+        assert!(read.history[0].is_empty());
+        read.request
+    }
+
+    #[test]
+    fn rows_without_bonds_record_whether_bonds_were_asked_for() {
+        for request in BondRequest::ALL {
+            assert_eq!(round_trip(Some(request)), Some(request));
+        }
+        assert_eq!(round_trip(None), Some(BondRequest::Unknown));
+    }
+
+    #[test]
+    fn older_checkpoint_rows_are_recognized() {
+        let mut bonded = vec![1.0, 5.0];
+        bonded.extend([0.0; 16]);
+        for (row, expected) in [
+            (vec![0.0], BondRequest::Unknown),
+            (vec![-0.0], BondRequest::Unknown),
+            (bonded, BondRequest::Made),
+        ] {
+            let mut store = BondHistoryStore::new();
+            // SAFETY: the store is standalone and owns no matching core rows.
+            assert_eq!(unsafe { store.unpack(&row) }, row.len());
+            assert_eq!(store.request, Some(expected));
+        }
+    }
+
+    #[test]
+    fn a_restart_creates_bonds_only_if_none_were_ever_asked_for() {
+        assert!(refuse_bond_creation(None, 0.0).is_none());
+        assert!(refuse_bond_creation(Some(BondRequest::Never), 0.0).is_none());
+        for (saved, bonds, reason) in [
+            (BondRequest::Made, 3.0, "kept the 3 bonds"),
+            (BondRequest::Unknown, 3.0, "kept the 3 bonds"),
+            (BondRequest::Made, 0.0, "not created again"),
+            (BondRequest::Unknown, 0.0, "too old to tell"),
+        ] {
+            let refusal = refuse_bond_creation(Some(saved), bonds).unwrap();
+            assert!(refusal.contains(reason), "{refusal}");
+        }
     }
 
     #[test]

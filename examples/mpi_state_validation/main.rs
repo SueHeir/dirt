@@ -25,6 +25,8 @@ use dirt_core::soil_core::{
 
 /// Steps up to and including the one that writes the checkpoint.
 const BEFORE: usize = 2001;
+/// Steps of the runs that only prepare a checkpoint for a changed bond configuration.
+const SHORT: usize = 101;
 /// Steps compared after the restart.
 const AFTER: usize = 2000;
 /// Largest accepted difference, relative to the largest value of the same quantity.
@@ -53,11 +55,22 @@ fn in_belt(pos: [f64; 3]) -> bool {
     (0.004..=0.013).contains(&pos[0]) && pos[2] >= 0.012
 }
 
+/// Bonds the chains, which stretch by less than 2 % before the first short checkpoint.
+const AUTO_BOND: &str = "auto_bond = true\nbond_tolerance = 1.02";
+/// Bonds the chains and breaks each bond as soon as it stretches.
+const BRITTLE_BOND: &str = r#"auto_bond = true
+bond_tolerance = 1.02
+breakage = { kind = "axial_strain", tensile = { kind = "constant", value = 1.0e-15 } }"#;
+
 #[derive(Clone, Copy)]
 struct Setup {
     decomp: [i32; 3],
     sort_every: usize,
     format: &'static str,
+    /// Lines at the top of `[bonds]`.
+    bonds: &'static str,
+    /// Steps between checkpoints of a run that starts fresh.
+    interval: usize,
 }
 
 /// Leaning chains that start inside one rank and span two at the checkpoint, on every grid used here.
@@ -75,14 +88,29 @@ fn write_chains(path: &Path) {
     fs::write(path, rows).unwrap();
 }
 
+/// A LAMMPS data file with the bonds of the first chain only.
+fn write_first_chain_bonds(path: &Path) {
+    let bonds: String = (1..CHAIN_LENGTH)
+        .map(|b| format!("{b} 1 {} {b}\n", b - 1))
+        .collect();
+    let count = CHAIN_LENGTH - 1;
+    fs::write(
+        path,
+        format!("one chain\n\n{count} bonds\n\nBonds\n\n{bonds}"),
+    )
+    .unwrap();
+}
+
 fn build(setup: Setup, dir: &Path, read: bool, extra: &str) -> App {
     let Setup {
         decomp: [px, py, pz],
         sort_every,
         format,
+        bonds,
+        interval,
     } = setup;
     let chains = dir.join("chains.csv");
-    let interval = if read { 0 } else { BEFORE - 1 };
+    let interval = if read { 0 } else { interval };
     let mut app = App::new();
     app.add_resource(Config::from_str(&format!(
         r#"
@@ -140,8 +168,7 @@ region = {{ type = "block", min = [0.001, 0.001, 0.0105], max = [0.019, 0.019, 0
 seed = 5
 
 [bonds]
-auto_bond = true
-bond_tolerance = 1.001
+{bonds}
 youngs_modulus = 1.0e7
 shear_modulus = 4.0e6
 beta_normal = 0.01
@@ -464,6 +491,71 @@ fn check_restart(setup: Setup, dir: &Path, report: &mut dyn FnMut(&str, Result<S
     report("the restarted run follows the uninterrupted one", outcome);
 }
 
+/// Restarts with `auto_bond` from a short run bonded as `before`; returns the bond entries
+/// between chain beads and between any other atoms, on all ranks.
+fn bonds_after_restart(setup: Setup, dir: &Path, before: &'static str) -> [f64; 2] {
+    let first = Setup {
+        bonds: before,
+        interval: SHORT - 1,
+        ..setup
+    };
+    let mut app = build(first, dir, false, "");
+    advance(&mut app, SHORT);
+    let second = Setup {
+        bonds: AUTO_BOND,
+        ..first
+    };
+    let app = build(second, dir, true, "");
+    let (mut chains, mut others) = (0, 0);
+    {
+        let atoms = app.get_resource_ref::<Atom>().unwrap();
+        let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let store = registry.expect::<BondStore>("bonds");
+        let beads = (CHAINS * CHAIN_LENGTH) as u32;
+        for (tag, bonds) in atoms.tag.iter().zip(&store.bonds) {
+            for bond in bonds {
+                if *tag < beads && bond.partner_tag < beads {
+                    chains += 1;
+                } else {
+                    others += 1;
+                }
+            }
+        }
+    }
+    [sum(&app, chains as f64), sum(&app, others as f64)]
+}
+
+/// Checks which bonds a restart with `auto_bond` creates, for three kinds of checkpoint.
+fn check_bond_creation(
+    setup: Setup,
+    dir: &Path,
+    clear: &dyn Fn(),
+    report: &mut dyn FnMut(&str, Result<String, String>),
+) {
+    let chain_file = format!(
+        "file = {:?}\nformat = \"lammps_data\"",
+        dir.join("chain.data")
+    );
+    let one_chain: &'static str = chain_file.leak();
+    let one = (2 * (CHAIN_LENGTH - 1)) as f64;
+    for (case, before, expected, others) in [
+        ("a run without bonding", "", BOND_ENTRIES, true),
+        ("a run that bonded one chain", one_chain, one, false),
+        ("a run whose bonds all broke", BRITTLE_BOND, 0.0, false),
+    ] {
+        clear();
+        let [chains, other] = bonds_after_restart(setup, dir, before);
+        let outcome = if chains == expected && (others || other == 0.0) {
+            Ok(format!("{chains} bond entries in the chains"))
+        } else {
+            Err(format!(
+                "{chains} bond entries in the chains, expected {expected}; {other} elsewhere"
+            ))
+        };
+        report(&format!("auto_bond after {case}"), outcome);
+    }
+}
+
 /// This rank, the rank count and a scratch directory shared by all ranks.
 fn world() -> (i32, i32, PathBuf) {
     let mut app = App::new();
@@ -504,11 +596,14 @@ fn main() -> ExitCode {
                 decomp,
                 sort_every,
                 format,
+                bonds: "auto_bond = true",
+                interval: BEFORE - 1,
             };
             let dir = root.join(format!("{decomp:?}_{sort_every}"));
             if rank == 0 {
                 fs::create_dir_all(&dir).unwrap();
                 write_chains(&dir.join("chains.csv"));
+                write_first_chain_bonds(&dir.join("chain.data"));
             }
             barrier();
             let mut report = |case: &str, outcome: Result<String, String>| {
@@ -526,13 +621,16 @@ fn main() -> ExitCode {
                 "static group and its fix follow their atoms",
                 check_groups(setup, &dir),
             );
-            // Remove the group run's checkpoint before the restart case.
-            barrier();
-            if rank == 0 {
-                fs::remove_dir_all(dir.join("restart")).unwrap();
-            }
-            barrier();
+            let remove_checkpoints = || {
+                barrier();
+                if rank == 0 {
+                    fs::remove_dir_all(dir.join("restart")).unwrap();
+                }
+                barrier();
+            };
+            remove_checkpoints();
             check_restart(setup, &dir, &mut report);
+            check_bond_creation(setup, &dir, &remove_checkpoints, &mut report);
         }
     }
     barrier();
