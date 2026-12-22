@@ -99,9 +99,8 @@ spacing_m = 0.002
 radius_m = 0.001
 height_m = 0.026
 width_m = 0.014
-# Effective quasi-2D thickness. The reduced lattice has one particle layer in z;
-# this value normalizes its intact force/strain slope to Potyondy & Cundall
-# Table 2's PFC2D Young's modulus (70.9 GPa).
+# Effective quasi-2D thickness. The reduced lattice has one particle layer in z.
+# With this value its slope is about 93 GPa, not Table 2's 70.9 GPa; see README.md.
 thickness_m = 0.00052
 imperfection_m = 0.0
 compression_rate_m_s = 0.10

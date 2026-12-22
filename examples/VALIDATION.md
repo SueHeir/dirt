@@ -21,6 +21,12 @@ isn't reached.
 > [`RETIRED_SPH_GLASS_REPOSE.md`](RETIRED_SPH_GLASS_REPOSE.md). This link does not
 > establish an angle, rolling-friction value, or calibration pass.
 
+> **Awaiting a re-run.** The numbers recorded below for `bench_angle_of_repose`,
+> `bench_hopper_beverloo`, `bench_mankoc_silo`, `bench_column_collapse`,
+> `bench_rolling_decay`, `bench_sds_rolling` and `bench_twisting_friction` predate the
+> contact-history, static-group and periodic-rebuild fixes of December 2026. Their
+> entries are unchanged until these benchmarks have been run again.
+
 **Evidence tiers** (decreasing strength): *Analytical* — a closed-form reference;
 *Cross-code* — agreement with LAMMPS, which tests implementation consistency under a
 **shared** contact model, not correctness against physical reality; *Empirical /
@@ -629,17 +635,21 @@ the configured rupture cutoff. Latest run: PASS.*
 The macro arm reuses the lifted-cylinder angle-of-repose protocol at small scale
 and checks the established wet-granular trend: adding pendular liquid bridges
 increases the static angle of repose (Hornbaker et al. 1997; Tegzes et al. 1999).
-The latest high-liquid case is `2.71 deg` above dry, exceeding the `2.00 deg` gate.
+The latest high-liquid case is only `0.53 deg` above dry, so the `2.00 deg` gate
+**fails**. The earlier PASS (`2.71 deg`) came from runs that lost contact history when
+the neighbor list swapped the order of a pair, and is withdrawn. The low-liquid case is
+`2.73 deg` above dry, so the angle does not rise steadily with liquid volume either.
 
 ![Wet angle-of-repose trend](bench_liquid_bridge_cohesion/plots/wet_repose_trend.png)
 
-*Static heap angle versus liquid bridge volume per contact. Latest run: PASS; the
+*Static heap angle versus liquid bridge volume per contact. Latest run: FAIL; the
 reference is a qualitative trend rather than a universal quantitative angle.*
 
 **Honest read:** the single-contact force is a direct closed-form implementation
-check, not an independent wetting experiment. The heap check validates that the
-new force changes a bulk observable in the physically expected direction, but the
-absolute angle is setup-dependent and intentionally gated only as a trend.
+check, not an independent wetting experiment. The heap check asks whether the
+new force changes a bulk observable in the physically expected direction, and it
+does not currently show that. The absolute angle is setup-dependent and
+intentionally gated only as a trend.
 
 ## `bench_fiber_crossover` — friction at a bonded-fiber crossover
 
@@ -985,20 +995,26 @@ the PFC2D Lac du Bonnet granite macroproperties `q_u = 199.1 MPa` and `q_u/E =
 0.00281`. The target curve in
 `data/potyondy_cundall_2004_fig8a_digitized.csv` is an approximate hand
 digitization of Fig. 8(a)'s low-confinement response. The single-layer specimen
-uses an effective quasi-2D thickness chosen so its intact elastic slope matches
-Table 2's `E = 70.9 GPa`.
+uses an effective quasi-2D thickness.
 
 The quantitative gates are deliberately normalized: peak strength must be within
 12% of the Table 2 PFC2D `q_u`, peak/failure strain must be within 18% of
 `q_u/E`, and the run must produce at least 20 bond breaks so the plotted crack
-progression is not only a scalar strength check. Latest run: PASS, peak strength
-198.44 MPa (`0.997 q_u`), peak strain 0.00282 (`1.004 q_u/E`), 71 broken bonds.
+progression is not only a scalar strength check.
+
+**Status: WITHHELD.** The earlier PASS (0.997 `q_u`, 71 broken bonds) is withdrawn: the
+wrong particles were held. A bug in static groups made the platens grip the left and
+right sides of the specimen instead of its bottom and top. With the correct rows
+gripped, all three gates fail: no bond breaks by the end of the run (strain 0.0046),
+and the recorded stress reaches 1.90 `q_u`. An independent static solution of the
+bonded lattice reproduces the platen force to 0.1%, so the specimen is not calibrated
+to Table 2: its first bond would break at about twice the target strain. The stress
+recorder also omits bond shear and reads about 11% below the platen force.
 
 ![Potyondy-Cundall BPM compression](bench_potyondy_cundall_bpm/plots/stress_strain_and_cracks.png)
 
 *DIRT live BPM stress-strain response against the digitized Potyondy-Cundall
-Fig. 8(a) target, with the spatial sequence of `CombinedStress` bond breaks.
-Latest run: PASS.*
+Fig. 8(a) target. Latest run, with the correct rows gripped: FAIL, no bond breaks.*
 
 ## `bench_mdr_elastoplastic_normal` — MDR elastic-plastic normal contact
 
@@ -1096,7 +1112,8 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 | twisting_friction | own-model torsional spin-down | analytical (self-consistent) | PASS; constant and SDS twisting spin-down match α=(5/4)μ_tw g/R to round-off; off-axis spin and drift remain zero |
 | jkr_adhesion | JKR pull-off | analytical (self-consistent) | PASS; measures its own constant force |
 | dmt_sjkr_cohesion | DMT pull-off 2πwR* / SJKR area law cπR*δ | analytical (self-consistent) | PASS; adds DMT+SJKR paths & 4/3 model-selection check |
-| liquid_bridge_cohesion | Willett 2000 pendular bridge + wet AoR trend | analytical + qualitative macro trend | PASS; force max relative error 4.24e-13, dry-off trace byte-identical, wet heap +2.71 deg over dry |
+| liquid_bridge_cohesion | Willett 2000 pendular bridge + wet AoR trend | analytical + qualitative macro trend | PARTIAL; force max relative error 4.24e-13 and dry-off trace byte-identical (PASS); wet-heap trend FAILS since the contact-history fix: +0.53 deg over dry against a 2 deg gate (previously +2.71) |
+| potyondy_cundall_bpm | Potyondy & Cundall (2004) Table 2 and Fig. 8(a) | digitized published simulation | WITHHELD; the earlier PASS gripped the wrong particles; with correct grips the peak is 1.90 `q_u` with 0 broken bonds, and the specimen is not calibrated to Table 2 |
 | mdr_elastoplastic_normal | LAMMPS MDR pair loading/yield/plastic-unloading trace | LAMMPS source equations | PASS; max relative error 3.724e-13; full LAMMPS apparent-radius/free-surface MDR state intentionally not included |
 | fiber_crossover | Coulomb limit μN | analytical (self-consistent) | PASS; ratio circular vs measured N |
 | bond_fiber_tensile | input Young's modulus via `K_n = E A / L` | analytical (self-consistent) | PASS; fitted E = 1.000050 GPa vs input 1.000001 GPa (0.005% error) |
@@ -1114,8 +1131,14 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 
 - **Multisphere dynamics.** Clump and rod cooling show a start-up energy injection;
   clump/rod Haff and rod-shear claims are withheld pending an energy audit.
-- **Bond cantilever equilibrium.** The trace remains oscillatory, so sampling a
-  near-reference instant is not accepted as a static validation.
+- **Bond cantilever equilibrium.** The recorded 10 ms run is still oscillating and its
+  gate reads a single sample, so it is not accepted. Its earlier agreement (0.61%) came
+  from a run that held the wrong bead; the same sample is now 65% off. A 400 ms run
+  settles within 0.4% of the point-load beam value; the gate has not been changed to
+  use it.
+- **BPM rock compression.** The earlier pass gripped the wrong particles. The specimen
+  needs a calibration and a stress recorder that includes bond shear.
+- **Wet-heap trend.** The high-liquid heap no longer exceeds the dry one by the gate.
 - **Wet-fiber agglomerate breakage.** Four broad-tolerance points are insufficient;
   a larger, better-resolved sweep is required.
 - **Granular-temperature conductivity.** The bounded smoke run checks only sign,
