@@ -1,4 +1,6 @@
 //! A restart must take its bonds from the checkpoint and create none.
+//!
+//! MPI allows calls from one thread only, so this file has a single `#[test]`.
 
 use std::{fs, path::PathBuf};
 
@@ -138,12 +140,8 @@ fn assert_restart_keeps_bonds(name: &str, config: impl Fn(&Case) -> String) {
 }
 
 #[test]
-fn auto_bonds_are_not_created_again() {
+fn checkpointed_bonds_are_not_created_again() {
     assert_restart_keeps_bonds("auto", |_| "auto_bond = true".to_string());
-}
-
-#[test]
-fn bonds_from_a_file_are_not_loaded_again() {
     assert_restart_keeps_bonds("file", |case| {
         format!(
             "file = \"{}/beads.data\"\nformat = \"lammps_data\"",

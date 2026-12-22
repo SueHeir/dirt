@@ -1,4 +1,6 @@
 //! Group fixes must handle particles that rate insertion adds between two mask rebuilds.
+//!
+//! MPI allows calls from one thread only, so this file has a single `#[test]`.
 
 use dirt_core::prelude::*;
 use soil_core::{CommunicationPlugin, DomainPlugin, GroupPlugin, NeighborPlugin, RunPlugin};
@@ -102,19 +104,16 @@ fn assert_velocities(trace: &[Vec<f64>], first: f64, later: f64) {
     }
 }
 
-#[test]
 fn move_linear_takes_over_from_the_second_step() {
     let trace = z_velocities("[[move_linear]]\ngroup = \"grains\"\nvz = 0.5\n");
     assert_velocities(&trace, INSERTED, 0.5);
 }
 
-#[test]
 fn freeze_holds_inserted_particles() {
     let trace = z_velocities("[[freeze]]\ngroup = \"grains\"\n");
     assert_velocities(&trace, 0.0, 0.0);
 }
 
-#[test]
 fn every_group_fix_runs_while_particles_are_inserted() {
     let trace = z_velocities(
         r#"
@@ -142,4 +141,11 @@ max_displacement = 1.0e-7
     );
     let limited = -1.0e-7 / DT;
     assert_velocities(&trace, limited, limited);
+}
+
+#[test]
+fn group_fixes_accept_inserted_particles() {
+    move_linear_takes_over_from_the_second_step();
+    freeze_holds_inserted_particles();
+    every_group_fix_runs_while_particles_are_inserted();
 }

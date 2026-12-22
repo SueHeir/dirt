@@ -1,4 +1,6 @@
 //! The example's contact kernel must keep contact history when the neighbor list swaps a pair.
+//!
+//! MPI allows calls from one thread only, so only one `#[test]` here may call `gas`.
 
 #[allow(dead_code)] // The example uses more of this module than the tests do.
 mod contact;
