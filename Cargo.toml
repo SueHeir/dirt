@@ -70,6 +70,10 @@ path = "examples/run/config_errors.rs"
 name = "measure_plane_public_output"
 path = "examples/measure_plane_throughput/public_output.rs"
 
+[[test]]
+name = "hopper_quiescence_history"
+path = "examples/hopper_quiescence/history.rs"
+
 [[example]]
 name = "run"
 path = "examples/run/main.rs"

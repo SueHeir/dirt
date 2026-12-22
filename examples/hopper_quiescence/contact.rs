@@ -35,7 +35,7 @@ pub struct ContactEntry {
     /// Partner atom tag.
     pub tag: u32,
     /// Spring displacements: tangential [0..3], rolling [3..6], twisting [6].
-    /// Canonical form (lower-tag perspective), as in the stock implementation.
+    /// The vectors are seen from the lower tag; the twist is the same from both sides.
     pub spring: [f64; 7],
     /// Touched this step (reset before each pair loop, pruned when false).
     pub active: bool,
@@ -55,7 +55,8 @@ impl ContactEntry {
 /// so all per-atom vectors follow spatial-sort permutations and MPI exchange.
 #[derive(Clone)]
 pub struct QcStore {
-    /// Per-atom contact entries keyed by partner tag.
+    /// Per-atom contact entries keyed by partner tag. With a half list each contact has
+    /// one entry, on the row of the particle the list calls `i`.
     pub contacts: Vec<Vec<ContactEntry>>,
     /// Per-atom region mode (MODE_ACTIVE / MODE_ADJACENT / MODE_ASLEEP).
     pub mode: Vec<u8>,
@@ -75,6 +76,9 @@ pub struct QcStore {
     /// Per-atom and permuted on sort so the window follows each particle.
     pub accum_fnet: Vec<[f64; 3]>,
     pub accum_scale: Vec<f64>,
+
+    /// Scratch: whether the particle with a given tag sleeps.
+    sleeping_tags: Vec<bool>,
 
     // ── per-step knobs, set by the quiescence module ──
     /// Both-asleep pairs are skipped entirely.
@@ -96,6 +100,7 @@ impl QcStore {
             contact_mag: Vec::new(),
             accum_fnet: Vec::new(),
             accum_scale: Vec::new(),
+            sleeping_tags: Vec::new(),
             sleep_skip_on: false,
             n_pairs: 0,
             n_skipped: 0,
@@ -127,6 +132,52 @@ impl QcStore {
         }
         if self.accum_scale.len() < n {
             self.accum_scale.resize(n, 0.0);
+        }
+    }
+
+    /// Index on row `i` of the `(i, j)` entry, moved from row `j` if a half list swapped the pair.
+    fn claim(
+        &mut self,
+        i: usize,
+        j: usize,
+        tag_i: u32,
+        tag_j: u32,
+        half_list: bool,
+    ) -> Option<usize> {
+        let own = self.contacts[i].iter().position(|e| e.tag == tag_j);
+        if own.is_some() || !half_list {
+            return own;
+        }
+        let at = self.contacts[j].iter().position(|e| e.tag == tag_i)?;
+        let entry = self.contacts[j].swap_remove(at);
+        self.contacts[i].push(ContactEntry {
+            tag: tag_j,
+            ..entry
+        });
+        Some(self.contacts[i].len() - 1)
+    }
+
+    /// Drop ghost entries and local entries untouched this step, except between two sleepers.
+    fn prune(&mut self, tags: &[u32], nlocal: usize) {
+        let asleep = |mode: u8| self.sleep_skip_on && mode == MODE_ASLEEP;
+        self.sleeping_tags.clear();
+        for (&tag, &mode) in tags[..nlocal].iter().zip(&self.mode) {
+            if asleep(mode) {
+                let tag = tag as usize;
+                if self.sleeping_tags.len() <= tag {
+                    self.sleeping_tags.resize(tag + 1, false);
+                }
+                self.sleeping_tags[tag] = true;
+            }
+        }
+        for (row, &mode) in self.contacts[..nlocal].iter_mut().zip(&self.mode) {
+            let sleeping_tags = &self.sleeping_tags;
+            row.retain(|e| {
+                e.active || (asleep(mode) && sleeping_tags.get(e.tag as usize).is_some_and(|&s| s))
+            });
+        }
+        for row in &mut self.contacts[nlocal..] {
+            row.clear();
         }
     }
 }
@@ -316,14 +367,8 @@ pub fn quiescent_contact_force(
     let virial_active = virial.as_ref().map(|v| v.active).unwrap_or(false);
     let vs = if newton { 1.0 } else { 0.5 };
 
-    // Reset active flags before the pair loop. Sleeping atoms keep their
-    // entries untouched: their both-asleep contacts are skipped below, and
-    // pruning them would discard spring history needed on wake.
-    for i in 0..nlocal {
-        if sleep_skip && store.mode[i] == MODE_ASLEEP {
-            continue;
-        }
-        for entry in &mut store.contacts[i] {
+    for row in &mut store.contacts[..nlocal] {
+        for entry in row {
             entry.active = false;
         }
     }
@@ -400,8 +445,7 @@ pub fn quiescent_contact_force(
         let tag_j = atoms.tag[j];
         let sign: f64 = if tag_i < tag_j { 1.0 } else { -1.0 };
 
-        // Tangential spring-history lookup.
-        let entry_idx = store.contacts[i].iter().position(|e| e.tag == tag_j);
+        let entry_idx = store.claim(i, j, tag_i, tag_j, newton);
 
         // ── Full Hertz-Mindlin model (mirrors the stock implementation) ─────
         let inv_dist = 1.0 / distance;
@@ -594,7 +638,7 @@ pub fn quiescent_contact_force(
         let mut roll_disp_x = sign * stored[3];
         let mut roll_disp_y = sign * stored[4];
         let mut roll_disp_z = sign * stored[5];
-        let mut twist_disp = sign * stored[6];
+        let mut twist_disp = stored[6];
 
         if mu_r > 0.0 {
             let roll_mag = (roll_x * roll_x + roll_y * roll_y + roll_z * roll_z).sqrt();
@@ -726,7 +770,7 @@ pub fn quiescent_contact_force(
             sign * roll_disp_x,
             sign * roll_disp_y,
             sign * roll_disp_z,
-            sign * twist_disp,
+            twist_disp,
         ];
         let idx = match entry_idx {
             Some(idx) => idx,
@@ -740,11 +784,5 @@ pub fn quiescent_contact_force(
         e.active = true;
     }
 
-    // Prune stale contacts (skip sleeping atoms — their lists are preserved).
-    for i in 0..nlocal {
-        if sleep_skip && store.mode[i] == MODE_ASLEEP {
-            continue;
-        }
-        store.contacts[i].retain(|e| e.active);
-    }
+    store.prune(&atoms.tag, nlocal);
 }
