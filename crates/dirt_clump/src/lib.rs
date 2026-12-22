@@ -146,8 +146,8 @@ use serde::Deserialize;
 use soil_derive::AtomData;
 
 use soil_core::{
-    register_atom_data, Accum, Atom, AtomDataRegistry, CommResource, CommState, Config,
-    Domain, GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
+    register_atom_data, Accum, Atom, AtomDataRegistry, CommResource, CommState, Config, Domain,
+    GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
     ParticlesWith, Read, Real, Region, RunState, ScheduleSetupSet, Write, EXCHANGE, PBC,
     REVERSE_SEND_FORCE,
 };
