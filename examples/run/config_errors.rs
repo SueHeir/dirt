@@ -558,7 +558,7 @@ material = "glass"
     );
     assert!(
         stderr.contains(
-            "ERROR: unknown wall type in [[wall]]: 'capsule'. Expected 'plane', 'cylinder', 'sphere', or 'region'"
+            "ERROR: unknown wall type in [[wall]]: 'capsule'. Expected 'plane', 'cylinder', 'sphere', 'region', or 'mesh'"
         ),
         "stderr should contain typed wall config error, got:\n{stderr}"
     );
