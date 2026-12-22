@@ -1136,11 +1136,68 @@ fn check_lost_clump_atoms(
 
 // ── Clump insertion from config ──────────────────────────────────────────────
 
+/// What every rank knows about the particles inserted so far on all ranks.
+struct Inserted {
+    /// Position and cutoff radius of each sphere.
+    spheres: Vec<([f64; 3], f64)>,
+    next_tag: u32,
+    next_body: u32,
+}
+
+impl Inserted {
+    /// Collects the particles and bodies that all ranks hold.
+    fn gather(comm: &CommResource, atoms: &Atom, bodies: &MultisphereBodyStore) -> Self {
+        let mut rows: Vec<f64> = (0..atoms.len())
+            .flat_map(|i| {
+                let [x, y, z] = atoms.pos[i];
+                [x, y, z, atoms.cutoff_radius[i]].map(|value| value as f64)
+            })
+            .collect();
+        if comm.rank() == 0 {
+            for rank in 1..comm.size() {
+                rows.extend(comm.recv_f64(rank));
+            }
+            for rank in 1..comm.size() {
+                comm.send_f64(rank, &rows);
+            }
+        } else {
+            comm.send_f64(0, &rows);
+            rows = comm.recv_f64(0);
+        }
+        let max_tag = -comm.all_reduce_min_f64(-(atoms.get_max_tag() as f64));
+        Inserted {
+            spheres: rows
+                .chunks_exact(4)
+                .map(|row| ([row[0], row[1], row[2]], row[3]))
+                .collect(),
+            next_tag: max_tag as u32 + 1,
+            next_body: comm.all_reduce_sum_f64(bodies.bodies.len() as f64) as u32 + 1,
+        }
+    }
+}
+
+/// Whether this rank owns a clump at `com`; every position has exactly one owner.
+fn owns_clump(domain: &Domain, comm: &CommResource, com: [f64; 3]) -> bool {
+    let rank = comm.processor_position();
+    let ranks = comm.processor_decomposition();
+    (0..3).all(|d| {
+        let from_low = com[d] - domain.boundaries_low[d];
+        let x = if domain.is_periodic(d) {
+            com[d] - (from_low / domain.size[d]).floor() * domain.size[d]
+        } else {
+            com[d]
+        };
+        (rank[d] == 0 || x >= domain.sub_domain_low[d])
+            && (rank[d] + 1 == ranks[d] || x < domain.sub_domain_high[d])
+    })
+}
+
 /// Setup system: insert clumps from `[[clump.insert]]` config blocks.
 ///
 /// For each insertion block, looks up the named clump definition from the
 /// [`ClumpRegistry`], then inserts `count` clumps at random non-overlapping
-/// positions within the specified region.
+/// positions within the specified region. Every rank draws the same clumps and
+/// stores the ones it owns, so the result does not depend on the rank layout.
 fn clump_insert_atoms(
     comm: Res<CommResource>,
     domain: Res<Domain>,
@@ -1166,10 +1223,7 @@ fn clump_insert_atoms(
         None => return,
     };
 
-    if comm.rank() != 0 {
-        return;
-    }
-
+    let mut placed = Inserted::gather(&comm, &atoms, &body_store);
     for insert in inserts {
         let def = clump_registry.find(&insert.definition).unwrap_or_else(|| {
             panic!(
@@ -1220,14 +1274,16 @@ fn clump_insert_atoms(
             ],
         });
 
-        println!(
-            "ClumpInsert: inserting {} '{}' clumps (eff_r={:.4}mm, rho={}, mat='{}')",
-            insert.count,
-            insert.definition,
-            eff_radius * 1000.0,
-            insert.density,
-            insert.material,
-        );
+        if comm.rank() == 0 {
+            println!(
+                "ClumpInsert: inserting {} '{}' clumps (eff_r={:.4}mm, rho={}, mat='{}')",
+                insert.count,
+                insert.definition,
+                eff_radius * 1000.0,
+                insert.density,
+                insert.material,
+            );
+        }
 
         let mut rng = clump_insert_rng(insert);
         let inserted = insert_clumps_with_rng(
@@ -1240,10 +1296,12 @@ fn clump_insert_atoms(
             cutoff_padding,
             eff_radius,
             &region,
+            &mut placed,
+            |com| owns_clump(&domain, &comm, com),
             &mut rng,
         );
 
-        if inserted < insert.count {
+        if inserted < insert.count && comm.rank() == 0 {
             eprintln!(
                 "WARNING: Could only insert {}/{} clumps after {} attempts.",
                 inserted,
@@ -1269,6 +1327,8 @@ fn insert_clumps_with_rng<R: Rng>(
     cutoff_padding: f64,
     eff_radius: f64,
     region: &Region,
+    placed: &mut Inserted,
+    owns: impl Fn([f64; 3]) -> bool,
     rng: &mut R,
 ) -> u32 {
     // Track inserted COM positions for overlap avoidance
@@ -1276,7 +1336,6 @@ fn insert_clumps_with_rng<R: Rng>(
     let mut inserted = 0u32;
     let mut attempts = 0u64;
     let max_attempts = insert.count as u64 * 1_000_000;
-    let mut next_clump_id = body_store.bodies.len() as u32 + 1;
 
     while inserted < insert.count && attempts < max_attempts {
         attempts += 1;
@@ -1289,12 +1348,12 @@ fn insert_clumps_with_rng<R: Rng>(
         let mut overlaps = false;
 
         // Check against existing atoms
-        for i in 0..atoms.len() {
-            let dx = pos[0] - atoms.pos[i][0] as f64;
-            let dy = pos[1] - atoms.pos[i][1] as f64;
-            let dz = pos[2] - atoms.pos[i][2] as f64;
+        for (center, cutoff_radius) in &placed.spheres {
+            let dx = pos[0] - center[0];
+            let dy = pos[1] - center[1];
+            let dz = pos[2] - center[2];
             let dist_sq = dx * dx + dy * dy + dz * dz;
-            let min_d = eff_radius + atoms.cutoff_radius[i] as f64;
+            let min_d = eff_radius + cutoff_radius;
             if dist_sq < min_d * min_d {
                 overlaps = true;
                 break;
@@ -1360,22 +1419,30 @@ fn insert_clumps_with_rng<R: Rng>(
             [0.0; 3]
         };
 
-        try_insert_clump_with_cutoff_padding(
-            atoms,
-            registry,
-            body_store,
-            def,
-            pos,
-            vel,
-            insert.density,
-            mat_idx,
-            cutoff_padding,
-            next_clump_id,
-        )
-        .expect("validated clump configuration must accept transactional rows");
+        if owns(pos) {
+            try_insert_clump_with_cutoff_padding(
+                atoms,
+                registry,
+                body_store,
+                def,
+                pos,
+                vel,
+                insert.density,
+                mat_idx,
+                cutoff_padding,
+                placed.next_body,
+                placed.next_tag,
+            )
+            .expect("validated clump configuration must accept transactional rows");
+        }
 
         com_positions.push(pos);
-        next_clump_id += 1;
+        placed.spheres.extend(def.spheres.iter().map(|sphere| {
+            let center = std::array::from_fn(|d| (pos[d] + sphere.offset[d]) as Real as f64);
+            (center, atom_cutoff(sphere.radius, cutoff_padding) as f64)
+        }));
+        placed.next_body += 1;
+        placed.next_tag += def.spheres.len() as u32;
         inserted += 1;
     }
 
@@ -1401,10 +1468,17 @@ pub fn insert_clump(
     atom_type: u32,
     clump_id: u32,
 ) -> usize {
+    let first_tag = atoms.get_max_tag() + 1;
     try_insert_clump_with_cutoff_padding(
         atoms, registry, body_store, def, com_pos, com_vel, density, atom_type, 0.0, clump_id,
+        first_tag,
     )
     .expect("registered clump rows must accept transactional insertion")
+}
+
+/// Cutoff radius of the atom that represents a sub-sphere.
+fn atom_cutoff(radius: f64, cutoff_padding: f64) -> Real {
+    (radius + cutoff_padding.max(0.0)) as Real
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1419,6 +1493,7 @@ fn try_insert_clump_with_cutoff_padding(
     atom_type: u32,
     cutoff_padding: f64,
     clump_id: u32,
+    first_tag: u32,
 ) -> Result<usize, ParticleStoreError> {
     // Compute inertia tensor (auto-detect overlap)
     let overlapping = has_overlap(&def.spheres);
@@ -1443,15 +1518,13 @@ fn try_insert_clump_with_cutoff_padding(
         1.0
     };
 
-    let base_tag = atoms.get_max_tag() + 1;
-
     // Create MultisphereBody
     let mut body_offsets = Vec::with_capacity(def.spheres.len());
     let mut sub_sphere_radii = Vec::with_capacity(def.spheres.len());
     let mut sub_sphere_tags = Vec::with_capacity(def.spheres.len());
 
     for (si, sphere) in def.spheres.iter().enumerate() {
-        let sub_tag = base_tag + si as u32;
+        let sub_tag = first_tag + si as u32;
         body_offsets.push(sphere.offset);
         sub_sphere_radii.push(sphere.radius);
         sub_sphere_tags.push(sub_tag);
@@ -1486,7 +1559,7 @@ fn try_insert_clump_with_cutoff_padding(
     let original_natoms = atoms.natoms();
     let original_nlocal = atoms.nlocal();
     for (si, sphere) in def.spheres.iter().enumerate() {
-        let sub_tag = base_tag + si as u32;
+        let sub_tag = first_tag + si as u32;
         let sub_pos = [
             com_pos[0] + sphere.offset[0],
             com_pos[1] + sphere.offset[1],
@@ -1515,7 +1588,7 @@ fn try_insert_clump_with_cutoff_padding(
         atoms.force[i] = [0.0 as Accum; 3];
         atoms.mass[i] = sub_mass as Real;
         atoms.inv_mass[i] = 0.0 as Real;
-        atoms.cutoff_radius[i] = (sphere.radius + cutoff_padding.max(0.0)) as Real;
+        atoms.cutoff_radius[i] = atom_cutoff(sphere.radius, cutoff_padding);
         atoms.image[i] = [0, 0, 0];
         atoms.is_ghost[i] = false;
         let mut dem = registry.expect_mut::<DemAtom>("insert_clump");
@@ -1709,6 +1782,8 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
             .fold(0.0_f64, f64::max);
         let region = insert.region.clone().expect("test region");
         let mut rng = clump_insert_rng(&insert);
+        let comm = CommResource(Box::new(SingleProcessComm::new()));
+        let mut placed = Inserted::gather(&comm, &atoms, &bodies);
 
         let inserted = insert_clumps_with_rng(
             &mut atoms,
@@ -1720,6 +1795,8 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
             0.0,
             eff_radius,
             &region,
+            &mut placed,
+            |_| true,
             &mut rng,
         );
 
@@ -1912,6 +1989,7 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
             0,
             0.0,
             7,
+            1,
         )
         .unwrap_err();
         assert_eq!(error, ParticleStoreError::MalformedExtensionRecord);

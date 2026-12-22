@@ -267,3 +267,50 @@ fn a_gas_that_is_sorted_between_rebuilds_matches_serial() {
         }
     }
 }
+
+/// Two blocks of clumps placed at random between spheres, after one step.
+#[cfg(feature = "mpi_backend")]
+fn start(grid: [usize; 3], seed: u64) -> BTreeMap<u32, State> {
+    let block = r#"
+[[clump.insert]]
+definition = "dimer"
+count = 3
+density = 2500.0
+material = "glass"
+velocity = 0.4
+random_orientation = true
+"#;
+    let case = Case {
+        grid,
+        steps: 1,
+        neighbor: "",
+        inserts: format!(
+            r#"
+{block}seed = {seed}
+{block}seed = {other}
+
+[[particles.insert]]
+material = "glass"
+count = 150
+radius = 0.003
+density = 2500.0
+seed = {seed}
+"#,
+            other = seed + 100,
+        ),
+        push: None,
+    };
+    case.run()
+}
+
+#[cfg(feature = "mpi_backend")]
+#[test]
+fn inserted_clumps_do_not_depend_on_the_rank_layout() {
+    for seed in 0..4 {
+        let expected = start([1, 1, 1], seed);
+        assert_eq!(expected.len(), 6);
+        for grid in [[4, 1, 1], [1, 3, 2]] {
+            assert_eq!(start(grid, seed), expected, "seed {seed} on {grid:?}");
+        }
+    }
+}
