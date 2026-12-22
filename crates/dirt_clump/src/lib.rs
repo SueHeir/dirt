@@ -100,6 +100,14 @@
 //! single averaged moment (the trace / 3) and is kept for backward
 //! compatibility. New code should use the full-tensor functions above.
 //!
+//! # Gravity
+//!
+//! Gravity acts on a clump as its total weight at the centre of mass, with no torque,
+//! for any sphere sizes and overlap. Each sub-sphere's force still includes its share
+//! of the weight, so per-atom fixes apply to it: freezing every sub-sphere holds the
+//! clump, and freezing some removes only their shares. The rest still acts at the
+//! centre of mass. [`dirt_atom::CentralForce`] records those shares.
+//!
 //! # Configuration
 //!
 //! Clump definitions and insertion live under the `[clump]` TOML section
@@ -146,7 +154,7 @@ use soil_core::{
 #[cfg(feature = "mpi_backend")]
 use soil_core::CommTopology;
 
-use dirt_atom::DemAtom;
+use dirt_atom::{CentralForce, DemAtom};
 use dirt_schedule::{
     CLUMP_EXCHANGE, CLUMP_FINAL_INTEGRATION, CLUMP_FORCE_AGGREGATION, CLUMP_GHOST_CUTOFF,
     CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_LOST_ATOM_CHECK, CLUMP_PBC,
@@ -376,6 +384,7 @@ impl Plugin for ClumpPlugin {
 
         app.add_resource(registry);
         app.add_resource(MultisphereBodyStore::new());
+        app.add_resource(CentralForce::default());
 
         // Clump insertion from [[clump.insert]] config (runs after normal particle insertion)
         app.add_setup_system(
@@ -871,13 +880,15 @@ fn exchange_bodies() {}
 ///
 /// For each sub-sphere with `body_id > 0`:
 /// - Accumulate force onto body
-/// - Compute torque: `r × F` where `r` is the rotated body offset
+/// - Compute torque: `r × F` where `r` is the rotated body offset and `F` excludes the
+///   atom's [`CentralForce`], which acts at the centre of mass
 /// - Accumulate sub-sphere contact torque onto body
 /// - Zero sub-sphere force and torque
 pub fn aggregate_clump_forces(
     mut atoms: ResMut<Atom>,
     mut bodies: ResMut<MultisphereBodyStore>,
     particles: ParticlesWith<'_, (Write<DemAtom>, Optional<Read<ClumpAtom>>)>,
+    mut central: Option<ResMut<CentralForce>>,
 ) {
     particles.with(|(mut dem, clump)| {
         let clump = match clump {
@@ -923,7 +934,9 @@ pub fn aggregate_clump_forces(
 
             let f_raw = atoms.force[i];
             let f = [f_raw[0] as f64, f_raw[1] as f64, f_raw[2] as f64];
-            let torque_from_force = cross(rotated, f);
+            let at_centre = central.as_ref().map_or([0.0; 3], |c| c.get(i));
+            let at_sphere = std::array::from_fn(|d| (f_raw[d] - at_centre[d]) as f64);
+            let torque_from_force = cross(rotated, at_sphere);
 
             let sub_torque = if i < dem.torque.len() {
                 dem.torque[i]
@@ -958,6 +971,9 @@ pub fn aggregate_clump_forces(
             if c.atom_idx < dem.torque.len() {
                 dem.torque[c.atom_idx] = [0.0; 3];
             }
+        }
+        if let Some(central) = &mut central {
+            central.clear();
         }
     });
 }

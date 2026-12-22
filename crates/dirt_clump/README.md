@@ -67,6 +67,13 @@ proportion to their volume, so their masses sum to it. The scalar helper `comput
 **legacy** (trace/3 only) and is not used by the integrator — prefer the
 full-tensor functions.
 
+## Gravity
+
+Gravity acts on a clump as its total weight at the centre of mass, with no torque,
+for any sphere sizes and overlap. Each sub-sphere's force still includes its share of
+the weight, so per-atom fixes apply to it: freezing every sub-sphere holds the clump,
+and freezing some removes only their shares. The rest still acts at the centre of mass.
+
 ## Example
 
 A minimal end-to-end run — drop dimer clumps into a box under gravity — is in

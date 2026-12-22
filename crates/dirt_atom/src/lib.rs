@@ -73,7 +73,7 @@ use grass_scheduler::prelude::*;
 use serde::Deserialize;
 use soil_derive::AtomData;
 
-use soil_core::{register_atom_data, Atom, AtomData, AtomPlugin, Config, ScheduleSetupSet};
+use soil_core::{register_atom_data, Accum, Atom, AtomData, AtomPlugin, Config, ScheduleSetupSet};
 
 // ── Shared physics constants ────────────────────────────────────────────────
 
@@ -1527,6 +1527,51 @@ pub fn same_body(dem: &DemAtom, i: usize, j: usize) -> bool {
     let bi = dem.body_id[i];
     let bj = dem.body_id[j];
     bi > 0.0 && bj > 0.0 && (bi - bj).abs() < 0.5
+}
+
+/// Part of each local atom's force that acts at the centre of mass of its rigid body.
+///
+/// The force is also in `Atom::force`; body aggregation gives this part no lever arm.
+/// A fix that overwrites or rescales `Atom::force` before aggregation must do the same here.
+#[derive(Default)]
+pub struct CentralForce {
+    force: Vec<[Accum; 3]>,
+}
+
+impl CentralForce {
+    /// Adds `force` to the central part of atom `i`.
+    pub fn add(&mut self, i: usize, force: [Accum; 3]) {
+        if self.force.len() <= i {
+            self.force.resize(i + 1, [0.0; 3]);
+        }
+        for (total, part) in self.force[i].iter_mut().zip(force) {
+            *total += part;
+        }
+    }
+
+    /// Returns the central part of the force on atom `i`.
+    pub fn get(&self, i: usize) -> [Accum; 3] {
+        self.force.get(i).copied().unwrap_or_default()
+    }
+
+    /// Multiplies component `k` of atom `i` by `factor`.
+    pub fn scale(&mut self, i: usize, k: usize, factor: f64) {
+        if let Some(force) = self.force.get_mut(i) {
+            force[k] = (force[k] as f64 * factor) as Accum;
+        }
+    }
+
+    /// Removes the central part of atom `i`.
+    pub fn remove(&mut self, i: usize) {
+        if let Some(force) = self.force.get_mut(i) {
+            *force = [0.0; 3];
+        }
+    }
+
+    /// Removes the central part of every atom.
+    pub fn clear(&mut self) {
+        self.force.clear();
+    }
 }
 
 // ── Plugin ───────────────────────────────────────────────────────────────────

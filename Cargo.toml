@@ -67,6 +67,10 @@ name = "run_config_errors"
 path = "examples/run/config_errors.rs"
 
 [[test]]
+name = "clump_free_fall"
+path = "examples/clump_dimer_drop/free_fall.rs"
+
+[[test]]
 name = "measure_plane_public_output"
 path = "examples/measure_plane_throughput/public_output.rs"
 
