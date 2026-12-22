@@ -26,3 +26,4 @@ precision-single = ["soil_core/precision-single"]
 
 [dev-dependencies]
 dirt_test_utils.workspace = true
+dirt_fixes.workspace = true

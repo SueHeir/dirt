@@ -93,6 +93,9 @@
 //!   usual Monte Carlo error (roughly a few percent at this sample count). Both
 //!   paths are then diagonalized into `principal_moments` + `principal_axes`.
 //!
+//! Each sub-sphere atom carries a share of the body mass proportional to its own
+//! volume, so per-atom mass, and with it the total weight, sums to the body's.
+//!
 //! The scalar helper [`compute_clump_inertia`] is **legacy** — it returns only a
 //! single averaged moment (the trace / 3) and is kept for backward
 //! compatibility. New code should use the full-tensor functions above.
@@ -1366,13 +1369,27 @@ fn try_insert_clump_with_cutoff_padding(
     clump_id: u32,
 ) -> Result<usize, ParticleStoreError> {
     // Compute inertia tensor (auto-detect overlap)
-    let (total_mass, tensor) = if has_overlap(&def.spheres) {
+    let overlapping = has_overlap(&def.spheres);
+    let (total_mass, tensor) = if overlapping {
         compute_inertia_tensor_montecarlo(&def.spheres, density, 100_000)
     } else {
         compute_inertia_tensor_analytical(&def.spheres, density)
     };
 
     let (principal_moments, principal_axes) = diagonalize_inertia(tensor);
+
+    // Overlap volume belongs to several spheres; share the body mass by sphere volume.
+    let sphere_mass = |radius: f64| density * (4.0 / 3.0) * PI * radius.powi(3);
+    let mass_share = if overlapping {
+        total_mass
+            / def
+                .spheres
+                .iter()
+                .map(|s| sphere_mass(s.radius))
+                .sum::<f64>()
+    } else {
+        1.0
+    };
 
     let base_tag = atoms.get_max_tag() + 1;
 
@@ -1424,7 +1441,7 @@ fn try_insert_clump_with_cutoff_padding(
             com_pos[2] + sphere.offset[2],
         ];
 
-        let sub_mass = density * (4.0 / 3.0) * PI * sphere.radius.powi(3);
+        let sub_mass = mass_share * sphere_mass(sphere.radius);
 
         let global_natoms = atoms.natoms() + 1;
         if let Err(error) = ParticleStore::new(atoms, registry).push_default_local(global_natoms) {

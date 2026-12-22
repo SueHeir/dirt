@@ -62,7 +62,8 @@ Body dynamics follow LIGGGHTS's `FixMultisphere` (the helper names
 The overlapping-sphere inertia path uses a **hardcoded 100 000 Monte-Carlo
 samples**. The default sampler derives a deterministic seed from the clump
 definition, density, and sample count; use the seeded helper when a caller needs
-to choose the sampling stream. The scalar helper `compute_clump_inertia` is
+to choose the sampling stream. Sub-sphere atoms share the resulting body mass in
+proportion to their volume, so their masses sum to it. The scalar helper `compute_clump_inertia` is
 **legacy** (trace/3 only) and is not used by the integrator — prefer the
 full-tensor functions.
 
