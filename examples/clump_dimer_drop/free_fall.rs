@@ -1,4 +1,4 @@
-//! Uniform gravity must move a clump at `g` without turning it.
+//! Uniform gravity must move a clump at `g` without turning it, on any rank layout.
 
 use dirt_core::prelude::*;
 use std::collections::BTreeMap;
@@ -177,6 +177,7 @@ thermo = {STEPS}
                 Motion {
                     accel: std::array::from_fn(|d| (rows[1][3 + d] - rows[0][3 + d]) / time),
                     spin: (6..9).map(|d| rows[1][d].powi(2)).sum::<f64>().sqrt(),
+                    changed_rank: rows[0][2] != rows[1][2],
                     wrapped: rows[1][9] != 0.0,
                 }
             })
@@ -188,6 +189,7 @@ thermo = {STEPS}
 struct Motion {
     accel: [f64; 3],
     spin: f64,
+    changed_rank: bool,
     wrapped: bool,
 }
 
@@ -278,6 +280,22 @@ fn clumps_fall_without_turning_across_periodic_faces() {
         ..Case::new(UNEQUAL_TRIMER)
     };
     assert!(assert_motion(&case, G).iter().any(|b| b.wrapped));
+}
+
+#[cfg(feature = "mpi_backend")]
+#[test]
+fn clumps_fall_without_turning_across_ranks() {
+    for (ranks, newton) in [(2, true), (2, false), (3, true)] {
+        let case = Case {
+            ranks,
+            moving: true,
+            newton,
+            ..Case::new(UNEQUAL_TRIMER)
+        };
+        let bodies = assert_motion(&case, G);
+        assert!(bodies.iter().any(|b| b.changed_rank), "{bodies:?}");
+        assert!(bodies.iter().any(|b| b.wrapped), "{bodies:?}");
+    }
 }
 
 #[test]

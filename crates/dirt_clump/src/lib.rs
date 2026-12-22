@@ -146,9 +146,9 @@ use serde::Deserialize;
 use soil_derive::AtomData;
 
 use soil_core::{
-    register_atom_data, Accum, Atom, AtomData, AtomDataRegistry, CommResource, Config, Domain,
-    Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError, ParticlesWith, Read, Real,
-    Region, RunState, ScheduleSetupSet, Write, EXCHANGE, REVERSE_SEND_FORCE,
+    register_atom_data, Accum, Atom, AtomData, AtomDataRegistry, CommResource, CommState, Config,
+    Domain, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError, ParticlesWith,
+    Read, Real, Region, RunState, ScheduleSetupSet, Write, EXCHANGE, REVERSE_SEND_FORCE,
 };
 
 #[cfg(feature = "mpi_backend")]
@@ -410,9 +410,13 @@ impl Plugin for ClumpPlugin {
             ParticleSimScheduleSet::Exchange,
         );
 
-        // Body exchange: migrate bodies whose COM left the local subdomain.
+        // Body exchange: migrate bodies whose COM left the local subdomain, only on
+        // the steps that migrate atoms, so a body never leaves its sub-spheres behind.
         app.add_update_system(
-            exchange_bodies.label(CLUMP_EXCHANGE).before(EXCHANGE),
+            exchange_bodies
+                .label(CLUMP_EXCHANGE)
+                .before(EXCHANGE)
+                .run_if(in_state(CommState::FullRebuild)),
             ParticleSimScheduleSet::Exchange,
         );
 
@@ -776,9 +780,9 @@ fn pbc_multisphere_bodies(mut bodies: ResMut<MultisphereBodyStore>, domain: Res<
 
 /// Exchange bodies between processors when their COM leaves the local subdomain.
 ///
-/// Mirrors the atom exchange pattern in `comm.rs`: for each dimension, scan bodies
-/// whose COM is outside `[sub_domain_low, sub_domain_high)`, pack them, send to the
-/// neighbor processor, receive incoming bodies, and rebuild the ID→index map.
+/// Follows the routing rule of [`soil_core::exchange`]: in each dimension a body moves
+/// one subdomain towards the nearest periodic image of its COM. Its sub-spheres are
+/// snapped to the COM, so they always take the same route.
 #[cfg(feature = "mpi_backend")]
 fn exchange_bodies(
     comm: Res<CommResource>,
@@ -804,26 +808,38 @@ fn exchange_bodies(
         let mut lo_count = 0u32;
         let mut hi_count = 0u32;
 
-        // Scan bodies in reverse, pack those with COM outside subdomain.
         // Triclinic: classify the COM in fractional (lamda) coordinates against the
         // lamda subdomain bounds (the box is a unit cube there).
         let triclinic = domain.triclinic;
+        let box_size = if triclinic { 1.0 } else { domain.size[dim] };
+        let periodic = domain.is_periodic(dim);
+        let nearest_image = |delta: f64| {
+            if periodic && delta > 0.5 * box_size {
+                delta - box_size
+            } else if periodic && delta < -0.5 * box_size {
+                delta + box_size
+            } else {
+                delta
+            }
+        };
         let (sub_lo, sub_hi) = if triclinic {
             (domain.sub_lamda_low[dim], domain.sub_lamda_high[dim])
         } else {
             (domain.sub_domain_low[dim], domain.sub_domain_high[dim])
         };
         for i in (0..bodies.bodies.len()).rev() {
+            // Match the precision of the snapped atom positions.
+            let com = bodies.bodies[i].com_pos.map(|x| x as Real as f64);
             let pos = if triclinic {
-                domain.x2lamda(bodies.bodies[i].com_pos)[dim]
+                domain.x2lamda(com)[dim]
             } else {
-                bodies.bodies[i].com_pos[dim]
+                com[dim]
             };
-            if pos < sub_lo {
+            if nearest_image(pos - sub_lo) < 0.0 {
                 lo_count += 1;
                 bodies.bodies[i].pack(&mut lo_buf);
                 bodies.bodies.swap_remove(i);
-            } else if pos >= sub_hi {
+            } else if nearest_image(pos - sub_hi) >= 0.0 {
                 hi_count += 1;
                 bodies.bodies[i].pack(&mut hi_buf);
                 bodies.bodies.swap_remove(i);
