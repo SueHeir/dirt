@@ -168,6 +168,11 @@ fn motion_difference(a: &State, b: &State) -> f64 {
     (5..11).map(difference).fold(0.0, f64::max)
 }
 
+/// Allowed difference in m/s; a contact force carries the rounding of the stored positions.
+fn tolerance() -> f64 {
+    f64::max(1.0e-9, 1.0e3 * Real::EPSILON as f64)
+}
+
 /// Two dimers that drift and collide near `x`, with a resting dimer in each quarter of the box.
 ///
 /// SOIL rebuilds the neighbor list on every step while a rank is empty, which hides stale lists.
@@ -208,7 +213,7 @@ fn assert_collisions_match_mid_box(ranks: usize) {
         for (id, body) in &bodies {
             let error = motion_difference(body, &expected[id]);
             assert!(
-                error < 1.0e-9,
+                error < tolerance(),
                 "body {id}, {ranks} ranks, x = {x}: off by {error:e}"
             );
         }
@@ -263,7 +268,10 @@ fn a_gas_that_is_sorted_between_rebuilds_matches_serial() {
         assert_eq!(bodies.len(), 50);
         for (id, body) in &bodies {
             let error = motion_difference(body, &expected[id]);
-            assert!(error < 1.0e-9, "body {id}, seed {seed}: off by {error:e}");
+            assert!(
+                error < tolerance(),
+                "body {id}, seed {seed}: off by {error:e}"
+            );
         }
     }
 }

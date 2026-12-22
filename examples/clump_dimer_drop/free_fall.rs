@@ -200,16 +200,18 @@ thermo = {STEPS}
 struct Motion {
     accel: [f64; 3],
     spin: f64,
+    #[cfg_attr(not(feature = "mpi_backend"), allow(dead_code))]
     changed_rank: bool,
     wrapped: bool,
 }
 
 fn assert_motion(case: &Case, fall: f64) -> Vec<Motion> {
+    let tolerance = f64::max(1.0e-9, 8.0 * Real::EPSILON as f64);
     let bodies = case.run();
     assert_eq!(bodies.len(), if case.moving { 4 } else { 1 });
     for body in &bodies {
         let error = body.accel[0].abs() + body.accel[1].abs() + (body.accel[2] + fall).abs();
-        assert!(error < 1.0e-9 * G, "expected fall {fall}: {body:?}");
+        assert!(error < tolerance * G, "expected fall {fall}: {body:?}");
         assert!(body.spin < 1.0e-12, "{body:?}");
     }
     bodies
