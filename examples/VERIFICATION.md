@@ -71,6 +71,12 @@ reproducibility.
 
 ![Restart continuity and digest determinism](bench_restart_determinism/plots/restart_determinism.png)
 
+### Groups and history across ranks and restarts
+
+[`mpi_state_validation`](mpi_state_validation/README.md) runs a frictional gas
+with bonded chains on 1, 2 and 4 ranks. It checks static group membership at
+every step, and contact and bond history through a written checkpoint.
+
 ### Clump inertia sampler
 
 [`bench_clump_inertia_sampler`](bench_clump_inertia_sampler/README.md) verifies

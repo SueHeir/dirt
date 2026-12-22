@@ -279,6 +279,10 @@ grass_scheduler.workspace = true
 libffi-sys = { workspace = true, optional = true }
 
 [[example]]
+name = "mpi_state_validation"
+path = "examples/mpi_state_validation/main.rs"
+
+[[example]]
 name = "mpi_loadbalance_validate"
 path = "examples/mpi_loadbalance_validate/main.rs"
 
