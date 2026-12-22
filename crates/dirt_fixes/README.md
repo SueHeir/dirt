@@ -83,6 +83,13 @@ gy = 0.0
 gz = -9.81
 ```
 
+On a clump, gravity acts as the total weight at the centre of mass and applies no
+torque. Each sub-sphere's force includes its share of that weight, so `setforce`,
+`freeze`, `move_linear`, `cundall` and SOIL's `pin` act on the shares of the sub-spheres
+in their group. A custom fix that overwrites or rescales `Atom::force` on clump atoms
+must update `dirt_atom::CentralForce` in the same way, and be added to
+`dirt_clump/tests/fixes_on_clumps.rs`.
+
 ## Schedule Phases
 
 - **move_linear**: PreInitialIntegration (set velocity), PostForce (zero force)

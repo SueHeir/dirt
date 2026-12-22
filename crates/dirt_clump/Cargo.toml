@@ -11,6 +11,7 @@ soil_core = { workspace = true, default-features = false }
 grass_app.workspace = true
 grass_scheduler.workspace = true
 soil_derive.workspace = true
+soil_fixes = { workspace = true, default-features = false }
 dirt_atom.workspace = true
 dirt_schedule.workspace = true
 serde.workspace = true

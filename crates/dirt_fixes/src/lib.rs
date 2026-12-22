@@ -45,6 +45,7 @@ use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
 use serde::Deserialize;
 
+use dirt_atom::CentralForce;
 use dirt_schedule::{ADD_FORCE, SET_FORCE};
 use soil_core::{
     group_includes, Accum, Atom, CommResource, Config, GroupDef, GroupRegistry, Optional,
@@ -686,6 +687,7 @@ fn apply_set_force(
     mut atoms: ResMut<Atom>,
     registry: Res<FixesRegistry>,
     groups: Res<GroupRegistry>,
+    mut central: Option<ResMut<CentralForce>>,
 ) {
     let nlocal = atoms.nlocal() as usize;
     for def in &registry.set_forces {
@@ -695,6 +697,9 @@ fn apply_set_force(
                 atoms.force[i][0] = def.fx as Accum;
                 atoms.force[i][1] = def.fy as Accum;
                 atoms.force[i][2] = def.fz as Accum;
+                if let Some(central) = &mut central {
+                    central.remove(i);
+                }
             }
         }
     }
@@ -711,6 +716,7 @@ fn apply_freeze(
     particles: ParticlesWith<'_, Optional<Write<dirt_atom::DemAtom>>>,
     registry: Res<FixesRegistry>,
     groups: Res<GroupRegistry>,
+    mut central: Option<ResMut<CentralForce>>,
 ) {
     let nlocal = atoms.nlocal() as usize;
     particles.with(|mut dem_opt| {
@@ -720,6 +726,9 @@ fn apply_freeze(
                 if group_includes(Some(&group.mask), i) {
                     atoms.vel[i] = [0.0; 3];
                     atoms.force[i] = [0.0; 3];
+                    if let Some(central) = &mut central {
+                        central.remove(i);
+                    }
                     if let Some(ref mut dem) = dem_opt {
                         if i < dem.omega.len() {
                             dem.omega[i] = [0.0; 3];
@@ -743,6 +752,7 @@ fn apply_move_linear_post(
     mut atoms: ResMut<Atom>,
     registry: Res<FixesRegistry>,
     groups: Res<GroupRegistry>,
+    mut central: Option<ResMut<CentralForce>>,
 ) {
     let nlocal = atoms.nlocal() as usize;
     for def in &registry.move_linears {
@@ -752,6 +762,9 @@ fn apply_move_linear_post(
                 atoms.force[i][0] = 0.0;
                 atoms.force[i][1] = 0.0;
                 atoms.force[i][2] = 0.0;
+                if let Some(central) = &mut central {
+                    central.remove(i);
+                }
             }
         }
     }
@@ -798,6 +811,7 @@ fn apply_cundall(
     particles: ParticlesWith<'_, Optional<Write<dirt_atom::DemAtom>>>,
     registry: Res<FixesRegistry>,
     groups: Res<GroupRegistry>,
+    mut central: Option<ResMut<CentralForce>>,
 ) {
     let nlocal = atoms.nlocal() as usize;
     particles.with(|mut dem_opt| {
@@ -814,7 +828,11 @@ fn apply_cundall(
                     let f = atoms.force[i][k] as f64;
                     let v = atoms.vel[i][k] as f64;
                     let signf = if f * v >= 0.0 { 1.0 } else { -1.0 };
-                    atoms.force[i][k] = (f * (1.0 - gamma_l * signf)) as Accum;
+                    let factor = 1.0 - gamma_l * signf;
+                    atoms.force[i][k] = (f * factor) as Accum;
+                    if let Some(central) = &mut central {
+                        central.scale(i, k, factor);
+                    }
                 }
                 // Angular torque: T_k *= 1 - gamma_a * sign(T_k * omega_k).
                 if let Some(ref mut dem) = dem_opt {
@@ -873,7 +891,8 @@ fn apply_nve_limit(
 /// Gravitational acceleration configuration.
 ///
 /// Applies a body force **F** = m **g** to every local atom each timestep,
-/// where m is the atom's mass and **g** = `(gx, gy, gz)`.
+/// where m is the atom's mass and **g** = `(gx, gy, gz)`. On a rigid body the
+/// weight acts at the centre of mass, so it applies no torque.
 ///
 /// # TOML Configuration
 ///
@@ -942,12 +961,22 @@ gz = -9.81"#,
 
 /// Applies gravitational body force **F**_i = m_i **g** to all local atoms.
 ///
-/// Ghost atoms (index ≥ `nlocal`) are not affected.
-pub fn apply_gravity(mut atoms: ResMut<Atom>, gravity: Res<GravityConfig>) {
+/// Ghost atoms (index ≥ `nlocal`) are not affected. The weight is also recorded in
+/// [`CentralForce`], when present, so that it applies no torque to a rigid body.
+pub fn apply_gravity(
+    mut atoms: ResMut<Atom>,
+    gravity: Res<GravityConfig>,
+    mut central: Option<ResMut<CentralForce>>,
+) {
     for i in 0..atoms.nlocal() as usize {
-        atoms.force[i][0] += (atoms.mass[i] as f64 * gravity.gx) as Accum;
-        atoms.force[i][1] += (atoms.mass[i] as f64 * gravity.gy) as Accum;
-        atoms.force[i][2] += (atoms.mass[i] as f64 * gravity.gz) as Accum;
+        let mass = atoms.mass[i] as f64;
+        let weight = [gravity.gx, gravity.gy, gravity.gz].map(|g| (mass * g) as Accum);
+        for (force, part) in atoms.force[i].iter_mut().zip(weight) {
+            *force += part;
+        }
+        if let Some(central) = &mut central {
+            central.add(i, weight);
+        }
     }
 }
 
