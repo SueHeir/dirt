@@ -148,7 +148,7 @@ use soil_derive::AtomData;
 use soil_core::{
     register_atom_data, Accum, Atom, AtomData, AtomDataRegistry, CommResource, CommState, Config,
     Domain, GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
-    ParticlesWith, Read, Real, Region, RunState, ScheduleSetupSet, Write, EXCHANGE,
+    ParticlesWith, Read, Real, Region, RunState, ScheduleSetupSet, Write, EXCHANGE, PBC,
     REVERSE_SEND_FORCE,
 };
 use soil_fixes::PinRegistry;
@@ -451,10 +451,14 @@ impl Plugin for ClumpPlugin {
             ParticleSimScheduleSet::InitialIntegration,
         );
 
-        // PBC for body COM
+        // Bodies wrap on the steps that wrap atoms. A body that wrapped between rebuilds
+        // would move its sub-spheres one box length away from their neighbor list and ghosts.
         app.add_update_system(
-            pbc_multisphere_bodies.label(CLUMP_PBC),
-            ParticleSimScheduleSet::PostInitialIntegration,
+            pbc_multisphere_bodies
+                .label(CLUMP_PBC)
+                .after(PBC)
+                .run_if(in_state(CommState::FullRebuild)),
+            ParticleSimScheduleSet::PreExchange,
         );
 
         // Force aggregation: sub-sphere forces → body force/torque
@@ -478,9 +482,7 @@ impl Plugin for ClumpPlugin {
         // same rank as their body (prevents orphan sub-spheres whose forces
         // would have no local body to aggregate to).
         app.add_update_system(
-            update_clump_positions
-                .label(CLUMP_PRE_EXCHANGE_UPDATE)
-                .after(CLUMP_PBC),
+            update_clump_positions.label(CLUMP_PRE_EXCHANGE_UPDATE),
             ParticleSimScheduleSet::PostInitialIntegration,
         );
 
