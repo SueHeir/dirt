@@ -51,9 +51,9 @@ pure floating-point associativity. Measured worst case over 4000 steps and both
 bin sizes:
 
 ```
-per-atom  : pos 6.0e-17 , vel 7.8e-14
+per-atom  : pos 2.4e-17 , vel 1.8e-14
 momentum  : drift 9.1e-23 , cross-decomposition match 4.2e-23
-KE        : cross-decomposition match 7.5e-16
+KE        : cross-decomposition match 6.9e-16
 ```
 
 ![MPI decomposition deltas](plots/mpi_decomposition_deltas.svg)

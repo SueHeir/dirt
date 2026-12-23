@@ -9,8 +9,8 @@ the empirical Bekker pressure–sinkage relation
 
     p = (k_c / b + k_phi) · z^n
 
-i.e. pressure grows as a power law in sinkage, p ∝ z^n, monotonically. The
-validation checks the *form*: p(z) monotone and well fit by a power law with a
+i.e. pressure grows as a power law in sinkage, p ∝ z^n. The validation checks the
+*form*: p rises from the first to the last depth bin and fits a power law with a
 physically sensible exponent (n ≈ 0.5–1.3 for granular soils), plus sane
 width/depth trends (a wider plate carries more load at the same sinkage).
 
@@ -777,7 +777,7 @@ def plot(rows, lammps_rows=None):
                 label=f"b={r['b']*1e3:.0f}mm, mu={r['mu']:.1f}")
     ax.set_xlabel("sinkage z (mm)")
     ax.set_ylabel("plate pressure p = F/A (Pa)")
-    ax.set_title("Plate pressure–sinkage (linear) — monotone increasing")
+    ax.set_title("Plate pressure–sinkage (linear)")
     ax.legend(fontsize=9)
     ax.grid(True, ls=":", alpha=0.4)
     fig.tight_layout()

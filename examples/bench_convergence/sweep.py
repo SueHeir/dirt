@@ -762,8 +762,8 @@ def write_report(a_rows, b_rows, checks, rec_dt, rec_n, rec_l, stats, c_rows):
     L.append(f"- **Recommended periodic box: L/d ≥ {rec_l:.2f}**" if rec_l else
              "- Recommended periodic box: not resolved from this ladder.")
     L.append(f"  (smallest box whose seed-mean `t_c` is within "
-             f"{C_LARGE_BOX_TOL*100:.0f}% of the largest-box value, with "
-             "monotone finite-size error across the ladder.)\n")
+             f"{C_LARGE_BOX_TOL*100:.0f}% of the largest-box value; the checks "
+             "below say whether the error falls steadily.)\n")
     L.append("![Box-size convergence](plots/box_size_convergence.png)\n")
     L.append("## Checks\n")
     for name, ok, detail in checks:

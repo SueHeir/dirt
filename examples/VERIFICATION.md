@@ -18,6 +18,11 @@ finest timestep, largest particle count, and largest periodic box. These are
 self-convergence and finite-size checks; only the elastic Hertz anchor also has
 an independent analytical reference.
 
+**Latest run: FAIL, 8/9.** The box-size error no longer falls steadily: 2.44, 1.14, 1.50,
+0% (3.80, 2.27, 1.64, 0% before the December 2026 fixes). The step that breaks the order
+is 0.36%, below the seed-to-seed scatter of 1.2–2.3% over four seeds, so this gate cannot
+decide the trend. The timestep and particle-count checks pass.
+
 ![Timestep convergence](bench_convergence/plots/dt_convergence.png)
 
 ![Particle-count convergence](bench_convergence/plots/n_convergence.png)
@@ -142,5 +147,9 @@ It is a geometry-dispatch parity test rather than new contact-physics evidence.
 optimization with the unoptimized baseline for the same short hopper run. It
 checks behavior preservation and timing, not hopper physics against an external
 reference.
+
+**Latest run: FAIL.** The two discharge curves differ by up to 1.17%, outside the ±1%
+gate (0.5% before the contact-history fix). The fill height still passes (0.25 mm
+against 1 mm). Each variant is a single run of 1,200 particles.
 
 ![Hopper quiescence validation](hopper_quiescence/plots/hopper_quiescence_validation.png)

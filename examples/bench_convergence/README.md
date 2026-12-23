@@ -48,8 +48,9 @@ linearized free-cooling law
 1/√(T/T0) = 1 + t / t_c      (Haff 1983, T ∝ t⁻² late-time)
 ```
 
-As `N` grows the **mean `t_c` plateaus** and the run-to-run scatter — together
-with the RMS residual of the Haff fit — shrink like `~1/√N`.
+As `N` grows the **mean `t_c` plateaus** and the RMS residual of the Haff fit falls from
+1.19 to 0.55 %. The run-to-run scatter falls from 2.3 to 1.6 %, but not steadily, so four
+seeds do not confirm the `1/√N` trend drawn in the plot.
 
 ![Particle-count convergence](plots/n_convergence.png)
 ![Cooling curves](plots/cooling_curves.png)
@@ -61,6 +62,11 @@ The fixed-density Haff ladder is also an explicit periodic box-size sweep:
 seed-mean Haff cooling time `t_c`; the finite-size error
 `|t_c(L) - t_c(L_max)| / t_c(L_max)` must decrease monotonically as `L` grows, and
 the next-largest box must be within 2 % of the largest-box limit.
+
+**Latest run: FAIL, 8/9.** The error no longer falls steadily: 2.44, 1.14, 1.50, 0 %
+(3.80, 2.27, 1.64, 0 % before the December 2026 fixes). The trajectories changed with the
+order and timing of the neighbor list. The step that breaks the order is 0.36 %, below the
+seed-to-seed scatter of 1.2–2.3 % over four seeds, so this gate cannot decide the trend.
 
 ![Box-size convergence](plots/box_size_convergence.png)
 
@@ -91,9 +97,10 @@ are identical run to run.
 - **Recommended particle count:** `N ≥ 400` for a `< 1 %` Haff-fit residual and
   `< 3 %` run-to-run scatter on `t_c` at this `φ`. Smaller boxes still recover the
   correct cooling law but with more finite-size noise.
-- **Recommended periodic box:** `L/d ≥ 18.16` keeps the seed-mean `t_c` within 2 %
-  of the largest-box result in this ladder, with monotone finite-size error as
-  the box grows.
+- **Recommended periodic box:** `L/d ≥ 14.41` keeps the seed-mean `t_c` within 2 %
+  of the largest-box result in this ladder (`18.16` before the December 2026 fixes). The
+  errors are comparable to the seed-to-seed scatter, so the ladder does not separate the
+  two.
 
 The generated report with the exact numbers is written to `report.md`.
 

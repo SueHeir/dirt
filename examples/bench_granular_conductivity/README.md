@@ -57,7 +57,9 @@ dense Φ) — plotted as open markers.
 
 *Measured dimensionless conductivity `κ*(Φ)` from the DEM column against the
 Lun/Gidaspow kinetic-theory reference. The shaded band is the smoke gate's
-order-unity acceptance window (0.4-6x KT); `sweep.py smoke` prints PASS/FAIL.*
+order-unity acceptance window (0.4-6x KT); `sweep.py smoke` prints PASS/FAIL. Both
+figures are from an older full run, before the December 2026 fixes. Latest smoke run:
+PASS, median ratio 2.09.*
 
 ![Steady vibro-fluidized profiles](plots/profiles.png)
 

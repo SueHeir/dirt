@@ -123,6 +123,12 @@ uv run --with numpy --with matplotlib python3 examples/bench_lpbf_recoating/swee
   time there.
 - `sweep.py graph` was then run locally on the pulled snapshots.
 
+**December 2026 re-run.** The Fig. 8, 67 µm and NIST cases were repeated on x86_64 after
+the contact-history fix; their numbers are in `results/summary_rerun.json`. The 23 µm heap
+and the sensitivity cases were not repeated. `results/summary.json` and the three
+`escano_*.png` figures are the older complete run; `nist_pst_flow_and_layer.png` is the
+re-run. No verdict changed.
+
 `out/` and `data/` are git-ignored. The gate table and every number is in
 `results/summary.json`, the plots are in `plots/`, and the discussion is in
 `examples/VALIDATION.md` (§ `bench_lpbf_recoating`).
@@ -141,8 +147,8 @@ a calibration and no gate uses them. Generate them with
   (the paper's Fig. 1 is "based on volumetric percentage"), not digitised
   histograms. For NIST, D50 = 38.4 µm is matched as a volume-weighted mean. The
   `d50_*` fields in `summary.json` are number-weighted medians, about 33 µm.
-- At the end of `nist_pst_40um`, 3 of the 4200 free grains had left the
-  domain (N = 4197).
+- At the end of `nist_pst_40um`, 2 of the 4200 free grains had left the
+  domain (N = 4198).
 - The upper-envelope surface is taken over the full channel width, the same
   way a through-thickness x-ray projection sees it. A single y-slice would read
   lower.

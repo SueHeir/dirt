@@ -73,7 +73,7 @@ and exits non-zero if insertion completeness or either exponent gate fails.
 The old comparison was not an identical DIRT–LAMMPS experiment. DIRT's random
 non-overlap insertion exhausted its attempt budget: retained logs show `79/110`
 particles at requested `a=0.5`, `140/220` at `a=1`, and `675/1100` at `a=5`.
-The final case therefore had actual `a = H/L0 ≈ 3.07`, but the old figure placed
+The final case therefore had actual `a = H/L0 ≈ 3.08`, but the old figure placed
 it at the requested label `a=5`. LAMMPS used a taller loose-fill region and placed
 the full requested count. It also used a single packing seed while DIRT was
 described as a three-seed average.
@@ -122,6 +122,10 @@ fitting, and plotting live in `sweep.py`.
 Normalized runout `(L_f − L0)/L0` vs aspect ratio `a` on log–log axes, with the
 two experimental scaling lines (`1.2 a` and `1.6 a^(2/3)`) overlaid. DIRT is shown
 as filled circles; if LAMMPS was available, its runout is overlaid as open squares.
+
+Latest run: FAIL. Every DIRT case is 29–38% short of its requested aspect, so no case
+reaches the power regime; the fitted linear exponent is 1.73 against 1 ± 0.25. The
+benchmark stays withheld.
 
 ### Deposit profile
 ![Deposit profile](plots/deposit_profile.png)

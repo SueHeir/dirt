@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Run the DIRT validation sweeps that are expected to be green in stock CI.
+"""Run the DIRT validation sweeps that need no MPI, and fail if any of them fails.
 
-The full benchmark directory intentionally also contains honest known-fail and
-environment-specific checks. Keep those exclusions explicit here so the CI
-coverage decision is reviewable instead of hiding behind a one-off command.
+A sweep listed here is run, not promised to pass. The full suite currently contains
+sweeps with a recorded FAIL in VALIDATION.md or VERIFICATION.md: bench_convergence,
+bench_liquid_bridge_cohesion and bond_cantilever. Sweeps that are not run are listed
+with a reason, so the coverage decision can be reviewed.
 """
 
 from __future__ import annotations
@@ -38,8 +39,8 @@ SMOKE_SWEEPS: list[Sweep] = [
     ("examples/bench_nohistory_tangential/sweep.py", ()),
 ]
 
-# Broader green no-MPI suite for scheduled/manual CI. It intentionally excludes
-# documented known-fail and MPI-only checks listed below.
+# Broader no-MPI suite for scheduled/manual CI. It includes sweeps with a recorded FAIL
+# and leaves out the checks listed in DOCUMENTED_EXCLUSIONS.
 FULL_SWEEPS: list[Sweep] = [
     ("examples/bench_angle_of_repose/sweep.py", ()),
     ("examples/bench_bond_breakage/sweep.py", ()),
@@ -86,8 +87,8 @@ FULL_SWEEPS: list[Sweep] = [
 
 DOCUMENTED_EXCLUSIONS = {
     "examples/bench_column_collapse/sweep.py": (
-        "documented honest FAIL in examples/VALIDATION.md; retained outside "
-        "green PR CI so it cannot be mistaken for a regression"
+        "withheld in examples/VALIDATION.md; retained outside PR CI so it "
+        "cannot be mistaken for a regression"
     ),
     "examples/bench_mpi_decomposition/sweep.py": (
         "requires MPI/default-feature runtime, while this workflow deliberately "
@@ -171,7 +172,7 @@ def main() -> int:
     if args.list:
         for sweep in sweeps:
             print(format_sweep(sweep))
-        print("\nDocumented exclusions from stock no-MPI green CI:")
+        print("\nDocumented exclusions from stock no-MPI CI:")
         for sweep, reason in DOCUMENTED_EXCLUSIONS.items():
             print(f"{sweep}: {reason}")
         print(
@@ -207,7 +208,7 @@ def main() -> int:
             print(f"  FAIL {format_sweep(sweep)} exit={proc.returncode}")
             failures.append(f"{format_sweep(sweep)} (exit {proc.returncode})")
 
-    print("\nDocumented exclusions from stock no-MPI green CI:")
+    print("\nDocumented exclusions from stock no-MPI CI:")
     for sweep, reason in DOCUMENTED_EXCLUSIONS.items():
         print(f"  SKIP {sweep}: {reason}")
 

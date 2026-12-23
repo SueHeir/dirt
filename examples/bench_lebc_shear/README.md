@@ -116,6 +116,9 @@ near random-close-packing, is reachable. The sweep runs two families:
    Walton stress-ratio bands. `N1/P` and `N2/P` are retained as bounded
    diagnostics.
 
+The Walton figure is from the latest smoke run. The other four figures are from an older
+full sweep, before the December 2026 fixes, which has not been repeated.
+
 ![Kinetic-theory validation](plots/kt_validation.png)
 
 *Frictionless LEBC shear: DIRT points over the Lun / extended kinetic-theory curves
@@ -146,7 +149,11 @@ averaging window shaded. PASS requires the printed window drift to stay below 15
 and normal-stress ratios over solid fraction against digitized Walton & Braun
 (1986) homogeneous-shear trends. PASS requires DIRT to stay inside the same
 Walton tolerance bands drawn on the figure while preserving the existing KT and
-GDR gates.*
+GDR gates. Latest smoke run: PASS, 8/8.*
+
+**The smoke gate judges one chaotic run per solid fraction.** An intermediate version of
+the December 2026 fixes failed its Walton pressure shape, and the Φ = 0.2 case is at the
+edge of the 15% drift limit, so a single verdict does not decide the trend.
 
 ## Outputs
 

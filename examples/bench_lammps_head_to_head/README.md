@@ -18,17 +18,20 @@ All three canonical cases **PASS** every declared gate:
 
 | Case | Observable | DIRT | LAMMPS | Error | Pass band | Verdict |
 |---|---|---|---|---|---|---|
-| **1. Granular pour** | Settled mean height `⟨z⟩_final` | `13.8560 mm` | `13.8529 mm` | `0.022%` | `≤ 2.0%` | **PASS** |
-| | Settled gravitational PE | `6.8323e-3 J` | `6.8308e-3 J` | `0.022%` | `≤ 2.0%` | **PASS** |
-| | Bulk packing fraction `φ` | `0.5715` | `0.5716` | `0.022%` | `≤ 2.0%` | **PASS** |
-| | Full-trajectory `⟨z(t)⟩` RMSE | — | — | `0.040%` | `≤ 2.0%` | **PASS** |
-| **2. Rotating drum** | Steady-state COM lift angle `θ̄` (`t ≥ 1.2 s`, avalanching plateau `~29°–46°`) | `37.669°` (`±6.23°`) | `37.983°` (`±5.73°`) | `0.315°` | `≤ 3.0°` | **PASS** |
-| | Steady-window drift `|dθ/dt|` (`t ≥ 1.2 s`, vs `Ω = 171.9°/s`) | `+2.31°/s` | `+1.87°/s` | — | `≤ 5.0°/s` | **PASS** |
-| | Steady-state COM radius `r̄_COM` | `39.340 mm` | `39.280 mm` | `0.120% R_drum` | `≤ 5.0%` | **PASS** |
+| **1. Granular pour** | Settled mean height `⟨z⟩_final` | `13.8707 mm` | `13.8529 mm` | `0.128%` | `≤ 2.0%` | **PASS** |
+| | Settled gravitational PE | `1.1399e-2 J` | `1.1385e-2 J` | `0.128%` | `≤ 2.0%` | **PASS** |
+| | Bulk packing fraction `φ` | `0.5709` | `0.5716` | `0.128%` | `≤ 2.0%` | **PASS** |
+| | Full-trajectory `⟨z(t)⟩` RMSE | — | — | `0.045%` | `≤ 2.0%` | **PASS** |
+| **2. Rotating drum** | Steady-state COM lift angle `θ̄` (`t ≥ 1.2 s`, avalanching plateau `~29°–46°`) | `37.771°` (`±5.87°`) | `37.983°` (`±5.73°`) | `0.213°` | `≤ 3.0°` | **PASS** |
+| | Steady-window drift `|dθ/dt|` (`t ≥ 1.2 s`, vs `Ω = 171.9°/s`) | `+2.21°/s` | `+1.87°/s` | — | `≤ 5.0°/s` | **PASS** |
+| | Steady-state COM radius `r̄_COM` | `39.388 mm` | `39.280 mm` | `0.217% R_drum` | `≤ 5.0%` | **PASS** |
 | **3. BPM tension** | Elastic slope `dF_x/dε` (theory `72,000 N`) | `71868.986878 N` | `71868.986859 N` | `2.73e-10` | `≤ 0.5%` | **PASS** |
 | | Peak tensile force `F_peak` | `720.556326 N` | `720.556326 N` | `0.000%` | `≤ 1.0%` | **PASS** |
 | | Failure strain `ε_peak` | `0.0100` | `0.0100` | `0.000%` | `≤ 1.0%` | **PASS** |
 | | Post-fracture broken bonds | `432` | `432` | `0` (exact) | exact match | **PASS** |
+
+Before the December 2026 fixes the settled heights differed by `0.022%` and the lift angles
+by `0.315°`. Case 3 is unchanged.
 
 ![Case 1: Hertzian Granular Pour/Packing](plots/case1_granular_pour.png)
 ![Case 2: Rotating Drum Rigid Clumps](plots/case2_rotating_drum.png)
@@ -38,18 +41,21 @@ All three canonical cases **PASS** every declared gate:
 
 | Case | Ranks | DIRT (M atom-steps/s) | LAMMPS (M atom-steps/s) | DIRT / LAMMPS | DIRT Speedup | LAMMPS Speedup |
 |---|---:|---:|---:|---:|---:|---:|
-| **1. Granular pour** (16,000 atoms) | 1 | `15.55` | `22.89` | `0.68×` | `1.00×` | `1.00×` |
-| | 2 | `26.97` | `42.84` | `0.63×` | `1.73×` | `1.87×` |
-| | 4 | `40.42` | `61.13` | `0.66×` | `2.60×` | `2.67×` |
-| | 8 | `58.31` | `86.74` | `0.67×` | `3.75×` | `3.79×` |
-| **2. Rotating drum** (8,000 atoms / 4,000 clumps) | 1 | `8.61` | `7.75` | **`1.11×`** | `1.00×` | `1.00×` |
-| | 2 | `12.64` | `14.14` | `0.89×` | `1.47×` | `1.82×` |
-| | 4 | `22.28` | `24.77` | `0.90×` | `2.59×` | `3.20×` |
-| | 8 | `32.12` | `44.24` | `0.73×` | `3.73×` | `5.71×` |
-| **3. BPM tension** (11,520 atoms / 32,496 bonds) | 1 | `2.79` | `18.53` | `0.15×` | `1.00×` | `1.00×` |
-| | 2 | `4.88` | `32.25` | `0.15×` | `1.75×` | `1.74×` |
-| | 4 | `7.15` | `54.60` | `0.13×` | `2.56×` | `2.95×` |
-| | 8 | `4.22` | `51.48` | `0.08×` | `1.51×` | `2.78×` |
+| **1. Granular pour** (16,000 atoms) | 1 | `16.99` | `25.00` | `0.68×` | `1.00×` | `1.00×` |
+| | 2 | `29.68` | `46.41` | `0.64×` | `1.75×` | `1.86×` |
+| | 4 | `51.76` | `88.32` | `0.59×` | `3.05×` | `3.53×` |
+| | 8 | `91.49` | `152.97` | `0.60×` | `5.39×` | `6.12×` |
+| **2. Rotating drum** (8,000 atoms / 4,000 clumps) | 1 | `9.26` | `9.43` | `0.98×` | `1.00×` | `1.00×` |
+| | 2 | `16.52` | `17.17` | `0.96×` | `1.78×` | `1.82×` |
+| | 4 | `30.27` | `34.06` | `0.89×` | `3.27×` | `3.61×` |
+| | 8 | `51.49` | `58.28` | `0.88×` | `5.56×` | `6.18×` |
+| **3. BPM tension** (11,520 atoms / 32,496 bonds) | 1 | `3.53` | `21.86` | `0.16×` | `1.00×` | `1.00×` |
+| | 2 | `5.44` | `39.75` | `0.14×` | `1.54×` | `1.82×` |
+| | 4 | `8.45` | `69.16` | `0.12×` | `2.39×` | `3.16×` |
+| | 8 | `8.27` | `110.69` | `0.07×` | `2.34×` | `5.06×` |
+
+LAMMPS itself ran up to `2.2×` faster than in the previous table, so the changes reflect the
+state of the machine as well as the code.
 
 ![MPI Strong Scaling](plots/mpi_strong_scaling.png)
 
@@ -59,7 +65,7 @@ All three canonical cases **PASS** every declared gate:
 2. **Rotating cylinder wall lives in the example binary.** `dirt_wall::WallCylinder` is currently static (no `omega` parameter), so `bench_lammps_head_to_head/main.rs` implements `rotating_drum_wall_force` with an MPI-migrating `DrumSpring` `AtomData` column using `dirt_wall`'s exact Hertz–Tsuji–Mindlin equations. Promoting `omega` into `dirt_wall::WallCylinder` is tracked as a follow-up.
 3. **Touching (non-overlapping) rigid dimers.** Using non-overlapping dimers avoids Monte Carlo overlap-volume inertia differences (LAMMPS `fix rigid/small` sums sphere inertias via parallel-axis theorem without subtracting overlap volume). Overlapping-clump inertia parity is not tested here.
 4. **Dynamic grip groups.** In Case 3 both grip groups use `dynamic = true`, which is exact for stationary and monotonically pulling grips. Static groups used to hold the wrong atoms after the bin sort at step 0. That bug is fixed in SOIL and covered by [`mpi_state_validation`](../mpi_state_validation/README.md); the harness has not been switched to static groups.
-5. **BPM throughput bottleneck.** DIRT's `DemBondPlugin` is `0.15×` of LAMMPS `bpm/spring` on 1–4 ranks and degrades at 8 ranks (`4×2×1` grid) primarily because `dirt_bond::bond_force` allocates and rebuilds a `HashMap<u32, usize>` (`tag_to_index`) of all atoms every timestep, runs the full 4-channel beam kernel + granular pair loop even when rotational channels are zero, and uses a `2.5 × r_0` ghost cutoff that bloats halos on thin subdomains.
+5. **BPM throughput bottleneck.** DIRT's `DemBondPlugin` is `0.12–0.16×` of LAMMPS `bpm/spring` on 1–4 ranks and stops scaling at 8 ranks (`4×2×1` grid, `0.07×`) primarily because `dirt_bond::bond_force` allocates and rebuilds a `HashMap<u32, usize>` (`tag_to_index`) of all atoms every timestep, runs the full 4-channel beam kernel + granular pair loop even when rotational channels are zero, and uses a `2.5 × r_0` ghost cutoff that bloats halos on thin subdomains.
 
 ## Reproduce
 

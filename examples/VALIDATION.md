@@ -21,11 +21,21 @@ isn't reached.
 > [`RETIRED_SPH_GLASS_REPOSE.md`](RETIRED_SPH_GLASS_REPOSE.md). This link does not
 > establish an angle, rolling-friction value, or calibration pass.
 
-> **Awaiting a re-run.** The numbers recorded below for `bench_angle_of_repose`,
-> `bench_hopper_beverloo`, `bench_mankoc_silo`, `bench_column_collapse`,
-> `bench_rolling_decay`, `bench_sds_rolling` and `bench_twisting_friction` predate the
-> contact-history, static-group and periodic-rebuild fixes of December 2026. Their
-> entries are unchanged until these benchmarks have been run again.
+> **Awaiting a re-run.** The other benchmarks were run again after the contact-history,
+> static-group and neighbor-list fixes of December 2026. These results are older:
+>
+> - `bench_lebc_shear`: the full sweep, which includes the frictionless comparison with
+>   kinetic theory. Only the short smoke gate was run.
+> - `bench_lpbf_recoating`: the 23 µm heap, the size trends that need it, and the two
+>   sensitivity cases.
+> - `bench_granular_conductivity`: the full profile run behind its plots. Only the short
+>   smoke gate was run.
+> - `bench_potyondy_cundall_bpm` and `bond_cantilever`: the default runs were repeated and
+>   still fail; the static solutions and the 400 ms cantilever run were not.
+> - `bench_hopper_beverloo`: the optional LAMMPS overlay, which its plots do not show.
+> - `hopper_quiescence`: the long timing table. Its configuration stops on the overlap
+>   guard, before and after the fixes.
+> - `perf_mpi_scaling` and the `monkey_shear` campaign.
 
 **Evidence tiers** (decreasing strength): *Analytical* — a closed-form reference;
 *Cross-code* — agreement with LAMMPS, which tests implementation consistency under a
@@ -635,10 +645,12 @@ the configured rupture cutoff. Latest run: PASS.*
 The macro arm reuses the lifted-cylinder angle-of-repose protocol at small scale
 and checks the established wet-granular trend: adding pendular liquid bridges
 increases the static angle of repose (Hornbaker et al. 1997; Tegzes et al. 1999).
-The latest high-liquid case is only `0.53 deg` above dry, so the `2.00 deg` gate
-**fails**. The earlier PASS (`2.71 deg`) came from runs that lost contact history when
-the neighbor list swapped the order of a pair, and is withdrawn. The low-liquid case is
-`2.73 deg` above dry, so the angle does not rise steadily with liquid volume either.
+The latest high-liquid case is `1.25 deg` above dry (`13.79` against `12.54 deg`), so
+the `2.00 deg` gate **fails**. The earlier PASS (`2.71 deg`) came from runs that lost
+contact history when the neighbor list swapped the order of a pair, and is withdrawn.
+Each case is a single run of 260 particles, and the difference changed from `0.53` to
+`1.25 deg` when only the neighbor list changed, so one run per case cannot decide this
+trend.
 
 ![Wet angle-of-repose trend](bench_liquid_bridge_cohesion/plots/wet_repose_trend.png)
 
@@ -647,8 +659,7 @@ reference is a qualitative trend rather than a universal quantitative angle.*
 
 **Honest read:** the single-contact force is a direct closed-form implementation
 check, not an independent wetting experiment. The heap check asks whether the
-new force changes a bulk observable in the physically expected direction, and it
-does not currently show that. The absolute angle is setup-dependent and
+new force raises a bulk angle by a set amount, and it does not currently show that. The absolute angle is setup-dependent and
 intentionally gated only as a trend.
 
 ## `bench_fiber_crossover` — friction at a bonded-fiber crossover
@@ -707,14 +718,14 @@ the along-fiber deflection and bending-moment distributions at
 ![Guo/Curtis cantilever load curve](bench_curtis_cantilever/plots/tip_deflection_vs_load.png)
 
 *Normalized free-end deflection vs `F (L-rs)^2 / EI`. The shaded band is the
-/-3 % PASS criterion; latest run: PASS, max relative error 2.988 %, with all 9
+/-3 % PASS criterion; latest run: PASS, max relative error 2.795 %, with all 9
 bonds intact.*
 
 ![Guo/Curtis cantilever profiles](bench_curtis_cantilever/plots/moment_deflection_profiles.png)
 
 *Deflection and bending-moment profiles at normalized load 0.45. Latest run:
-PASS, max absolute profile errors are 2.828 % for deflection and 1.791 % for
-bending moment.*
+PASS, max absolute profile errors are 2.684 % for deflection and 1.636 % for
+bending moment (2.828 % and 1.791 % before the static-group fix).*
 
 **Honest read:** this is an analytical elastic-beam validation of the bonded-sphere
 fiber response, not a fit to copied paper data. The highest load sits at the edge
@@ -775,8 +786,8 @@ contact and uncertainty data, and a predeclared fixed-parameter replicate gate.
 ![Repose angle vs friction](bench_angle_of_repose/plots/theta_vs_mu.png)
 
 *Mean repose angle vs sliding friction (±1 s.d. over repeats), with the "sensible" band
-shaded. The angle increases monotonically with μ — the qualitative law a correct model
-must obey — though absolute values run low.*
+shaded. The angle increases monotonically with μ, from 0.0° to 13.2° — the qualitative
+law a correct model must obey — though absolute values run low. Latest run: PASS.*
 
 ![Bounded angle-of-repose smoke gate](bench_angle_of_repose/plots/smoke_gate.png)
 
@@ -790,7 +801,7 @@ coarse increasing-trend criterion. Latest run: PASS, 4/4 checks passed.*
 
 **Honest read:** qualitative only — trend, sign, reproducibility, never an angle.
 Absolute angles read low because the lift-and-collapse protocol mobilizes the surface,
-and the sweep stops at μ = 0.3 (the angle saturates above). The heap now stands on a
+and the sweep stops at μ = 0.5. The heap now stands on a
 **real frictional floor wall** (the earlier frozen-bed workaround was removed once
 `dirt_wall` gained tangential friction).
 
@@ -806,7 +817,8 @@ the DIRT and LAMMPS initial columns were not matched.
 *Diagnostic only. Points are now placed at the aspect ratio computed from the
 particle count actually present, not the requested case label. The separation
 between the two solvers mostly reflects different initial columns rather than a
-validated difference in collapse physics.*
+validated difference in collapse physics. Latest run: FAIL, every DIRT case is 29–38%
+short of its requested aspect.*
 
 ![Deposit profile](bench_column_collapse/plots/deposit_profile.png)
 
@@ -816,7 +828,7 @@ comes to rest as a finite pile rather than running to the wall.*
 **Root cause:** DIRT's random non-overlap inserter exhausted its attempts well
 before reaching the requested counts. Examples from the retained run logs are
 `79/110` particles at requested `a=0.5` and `675/1100` at requested `a=5`. The
-latter therefore had actual `a ≈ 3.07`, yet the old plot placed it at `a=5`.
+latter therefore had actual `a ≈ 3.08`, yet the old plot placed it at `a=5`.
 LAMMPS used a taller insertion region and placed the full count. It also ran one
 packing seed while DIRT was described as a three-seed mean. These are not
 equivalent initial conditions, so neither the pointwise solver gap nor the old
@@ -839,7 +851,8 @@ they are not presented here as validation evidence.
 
 ![Kinetic-theory validation](bench_lebc_shear/plots/kt_validation.png)
 
-*DIRT frictionless points over the kinetic-theory and cross-code references.
+*Older run, before the December 2026 fixes; the full sweep has not been repeated.
+DIRT frictionless points over the kinetic-theory and cross-code references.
 The acceptance tolerances remain in the benchmark harness. The plotting code no
 longer draws the colored PASS bands; this committed image still contains them
 because the full frictionless KT dataset needed to regenerate it is not present
@@ -864,7 +877,7 @@ correlation** `W ∝ (D − k·d)^(3/2)`, checking the width-scaling exponent.
 ![Beverloo scaling](bench_hopper_beverloo/plots/beverloo_W_vs_D.png)
 
 *Discharge rate vs effective orifice width (log–log) with the power-law fit and the 3/2
-reference; fitted exponent ≈ 1.53 (R² ≈ 0.9995).*
+reference; fitted exponent ≈ 1.57 (R² ≈ 0.99995).*
 
 ![Discharge curves](bench_hopper_beverloo/plots/discharge_curves.png)
 
@@ -880,7 +893,8 @@ prefactor.*
 
 **Honest read:** the reference is itself an **empirical** fit (k ≈ 1.4 and the prefactor
 are fitted), so this validates a correlation, not first principles — and only its
-exponent/form. The latest measured 1.53 is close to the textbook 3/2; finite hopper,
+exponent/form. The latest measured 1.57 (1.53 before the
+December 2026 fixes) is close to the textbook 3/2; finite hopper,
 wedge-feed, and modest-width effects remain the main limitations. Choi et al. provide
 a closer published quasi-2D slot comparison with exponent 1.48, but their flat-bottom
 silo, depth, and velocity-based flow-rate measure mean this is still a normalized
@@ -891,14 +905,14 @@ and not directly comparable to this geometry).
 
 A plate is pushed into a settled bed; pressure vs sinkage is fit against the **Bekker**
 terramechanics relation `p = (k_c/b + k_φ)·zⁿ`. Only the qualitative Bekker-form
-checks are retained here: pressure should rise monotonically with sinkage and the
-wider plate should carry more load. No agency-report or soil-specific parameter
+checks are retained here: pressure should rise with sinkage and the wider plate
+should carry more load. No agency-report or soil-specific parameter
 comparison is claimed.
 
 ![Pressure vs sinkage (linear)](bench_plate_sinkage/plots/pressure_sinkage_linear.png)
 
-*Pressure-sinkage on linear axes. The shallow response is plausible, but the
-deeper-sinkage curves visibly depart from a clean shared trend.*
+*Pressure-sinkage on linear axes. The shallow response is plausible, but past about
+10 mm the pressure rises and falls, by up to 51% from its peak.*
 
 **Honest read:** **diagnostic, not quantitative validation.** Bekker is a fitted
 soil correlation, and these softened grains, enhanced gravity, and thin periodic
@@ -931,7 +945,7 @@ digitized Guo et al. Fig. 14(b) FEM step-3 profile at `α = 1.885 s^-1`. The
 shaded band is the validator's max-error limit (`±0.075 L`); the vertical marker
 is the plastic-zone estimate `x/L = 1 - M_p/(F_t^0 L) = 0.593`. Latest
 regenerated run: PASS, RMS `|Δ(y/L)| = 0.0271`, max `0.0556`, free-end error
-25.9% (limit 35%), and tail curvature 3.82% (limit 10%).*
+25.9% (limit 35%), and tail curvature 3.80% (limit 10%).*
 
 **Honest read:** this is a deterministic mechanics validation for a short
 bonded-particle chain, not an experimental fiber-calibration study. The plastic
@@ -1047,18 +1061,18 @@ model exercises Hertz-Mindlin (`E = 5e7 Pa`, `ν = 0.3`, `e = 0.5`, `μ = 0.5`) 
 **Ai et al. (2011) Type-C rolling resistance** (`rolling_model = "type_c"`,
 `μ_r = 0.02`, `η_r = 0.3`). The full 13-point sweep spans `R = D0 / dp ∈ {1.5, 2.0,
 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 25.0, 50.0, 100.0}` (up to `59,370` grains
-and `28,077` discharged beads at `R = 100`, run on `elizabeth-hpc`, `x86_64`).
+and `28,578` discharged beads at `R = 100`, run on `x86_64`).
 
 | Metric | Measured (DIRT) | Reference / Gate | Verdict |
 |---|---|---|---|
 | Orifice ratio span `R = D0/dp` | 1.5 .. 100.0 (13 cases; 11 resolved flow `R = 2.5..100`, 2 jam-dominated `R = 1.5, 2.0`) | 1.5 .. 100 (Mankoc et al. 2007) | PASS |
-| Jamming onset `R_c` | `R ≤ 4.0` jams (23, 19, 4, 1, 2 jams); `R ≥ 5.0` continuous (0 jams) | `R_c ≈ 5` (Mankoc Sec. II.A) | PASS |
-| Monotonicity (`R ≥ 2.5`) | strictly increasing `W_b^* = 2.315 .. 1277.17` | strictly increasing | PASS |
-| Asymptotic Beverloo exponent (`R ≥ 10`) | `n = 1.5458`, `R² = 0.999915` | `1.50 ± 0.15`, `R² ≥ 0.99` | PASS |
-| Mankoc Eq. (3) prefactor `C'_*` (`R ≥ 50` asymptote) | `1.2868` (`18.01%` rel. diff.) | `1.0904` (Mankoc Fig. 7 2D), `≤ 30%` | PASS |
-| Mankoc Eq. (3) decay constant `b` | `0.4573` (`> 0`) | `0.23` (Mankoc Fig. 7 2D), `b > 0` | PASS |
-| Mankoc Eq. (3) log-RMS (`R = 2.5..100`) | `0.1137` | `≤ 0.15` and `<` asymp. Beverloo `k=1` (`0.1417`) | PASS |
-| Global Beverloo fits (diagnostic) | `k = 1`: `C_* = 1.1534` (RMS `0.0901`); free `k = 1.105`: `C_* = 1.1935` (RMS `0.0839`) | systematic large-`R` residual tilt | — |
+| Jamming onset `R_c` (not gated) | `R ≤ 3.0` jams (23, 19, 3, 1 jams); `R ≥ 4.0` continuous (0 jams). Before the December 2026 fixes `R = 4.0` jammed twice | `R_c ≈ 5` (Mankoc Sec. II.A) | lower than the reference; one run per `R` |
+| Monotonicity (`R ≥ 2.5`) | strictly increasing `W_b^* = 1.883 .. 1283.25` | strictly increasing | PASS |
+| Asymptotic Beverloo exponent (`R ≥ 10`) | `n = 1.5487`, `R² = 0.999980` | `1.50 ± 0.15`, `R² ≥ 0.99` | PASS |
+| Mankoc Eq. (3) prefactor `C'_*` (`R ≥ 50` asymptote) | `1.2892` (`18.23%` rel. diff.) | `1.0904` (Mankoc Fig. 7 2D), `≤ 30%` | PASS |
+| Mankoc Eq. (3) decay constant `b` | `0.3973` (`> 0`) | `0.23` (Mankoc Fig. 7 2D), `b > 0` | PASS |
+| Mankoc Eq. (3) log-RMS (`R = 2.5..100`) | `0.0677` | `≤ 0.15` and `<` asymp. Beverloo `k=1` (`0.1426`) | PASS |
+| Global Beverloo fits (diagnostic) | `k = 1`: `C_* = 1.1515` (RMS `0.0871`); free `k = 1.222`: `C_* = 1.2404` (RMS `0.0489`) | systematic large-`R` residual tilt | — |
 
 ![Mankoc flow rate across R=1.5..100](bench_mankoc_silo/plots/mankoc_flow_rate.png)
 
@@ -1069,8 +1083,8 @@ jam-dominated cases (`R = 1.5, 2.0`, `N < 15`), excluded from the curve fit.*
 
 ![Mankoc finite-orifice correction and residuals](bench_mankoc_silo/plots/mankoc_delta_and_residuals.png)
 
-*Left: finite-orifice correction `Δ(R) = W_b^* / [C'_* (R - 1)^(3/2)]` rising from
-`~0.76` at `R = 3` to `1.00` at `R = 50, 100`. Right: log-residuals showing the
+*Left: finite-orifice correction `Δ(R) = W_b^* / [C'_* (R - 1)^(3/2)]` rising, with
+scatter, from `~0.78` at `R = 3` to `0.99` and `1.01` at `R = 50, 100`. Right: log-residuals showing the
 systematic Beverloo `k = 1` tilt vs the flattened Mankoc Eq. (3) large-`R` asymptote.*
 
 ![Mankoc cumulative discharge curves](bench_mankoc_silo/plots/discharge_curves.png)
@@ -1080,14 +1094,15 @@ orifice ratios (`R = 2.5` through `R = 100`).*
 
 **Honest read:** **PASS (7/7 gates)** for reproducing Mankoc et al.'s (2007) 2D
 flat-bottom silo discharge scaling across `R = 1.5..100`, the `3/2` asymptotic
-Beverloo exponent (`1.5458`, `R² = 0.999915`), the `R_c ≈ 5` jamming transition, and
-the `Δ(R) < 1` small-orifice deficit saturating to `1` at `R = 50, 100`. Weaknesses:
+Beverloo exponent (`1.5487`, `R² = 0.999980`) and the `Δ(R) < 1` small-orifice deficit
+saturating to `1` at `R = 50, 100`. The jamming transition is not gated: this run stops
+jamming between `R = 3` and `4`, below Mankoc's `R_c ≈ 5`. Weaknesses:
 (1) at `R = 1.5` and `R = 2.0`, single 1.0–1.2 s runs are jam-dominated (`N = 3, 2`
 beads across 23 and 19 unjamming pulses), so statistically converged avalanche rates
-there would require an ensemble of 50+ avalanches; (2) the 4 unjamming pulses at
-`R = 2.5` slightly elevate its avalanche rate above the `R = 3..10` trend, pulling the
-fitted `b = 0.457` above Mankoc's steel-bead `0.23`; (3) the `18.01%` higher
-asymptotic prefactor (`1.287` vs `1.090`) reflects softened Hertz spheres vs stainless
+there would require an ensemble of 50+ avalanches; (2) the fitted `b = 0.397` is above
+Mankoc's steel-bead `0.23`, and a global Beverloo fit with a free `k` describes the
+points better than Eq. (3) (RMS `0.049` vs `0.068`); (3) the `18.23%` higher
+asymptotic prefactor (`1.289` vs `1.090`) reflects softened Hertz spheres vs stainless
 steel beads between glass panes; and (4) this is the 2D monolayer (`3/2` exponent),
 not a 3D circular-orifice (`5/2`) silo. Companion unit-level analytical verification
 for the two new `dirt_granular` contact laws added alongside this benchmark — full
@@ -1112,20 +1127,20 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 | twisting_friction | own-model torsional spin-down | analytical (self-consistent) | PASS; constant and SDS twisting spin-down match α=(5/4)μ_tw g/R to round-off; off-axis spin and drift remain zero |
 | jkr_adhesion | JKR pull-off | analytical (self-consistent) | PASS; measures its own constant force |
 | dmt_sjkr_cohesion | DMT pull-off 2πwR* / SJKR area law cπR*δ | analytical (self-consistent) | PASS; adds DMT+SJKR paths & 4/3 model-selection check |
-| liquid_bridge_cohesion | Willett 2000 pendular bridge + wet AoR trend | analytical + qualitative macro trend | PARTIAL; force max relative error 4.24e-13 and dry-off trace byte-identical (PASS); wet-heap trend FAILS since the contact-history fix: +0.53 deg over dry against a 2 deg gate (previously +2.71) |
+| liquid_bridge_cohesion | Willett 2000 pendular bridge + wet AoR trend | analytical + qualitative macro trend | PARTIAL; force max relative error 4.24e-13 and dry-off trace byte-identical (PASS); wet-heap trend FAILS since the contact-history fix: +1.25 deg over dry against a 2 deg gate (previously +2.71); one run per case cannot decide it |
 | potyondy_cundall_bpm | Potyondy & Cundall (2004) Table 2 and Fig. 8(a) | digitized published simulation | WITHHELD; the earlier PASS gripped the wrong particles; with correct grips the peak is 1.90 `q_u` with 0 broken bonds, and the specimen is not calibrated to Table 2 |
 | mdr_elastoplastic_normal | LAMMPS MDR pair loading/yield/plastic-unloading trace | LAMMPS source equations | PASS; max relative error 3.724e-13; full LAMMPS apparent-radius/free-surface MDR state intentionally not included |
 | fiber_crossover | Coulomb limit μN | analytical (self-consistent) | PASS; ratio circular vs measured N |
 | bond_fiber_tensile | input Young's modulus via `K_n = E A / L` | analytical (self-consistent) | PASS; fitted E = 1.000050 GPa vs input 1.000001 GPa (0.005% error) |
-| curtis_cantilever | Guo/Curtis flexible-fiber cantilever load curve and profiles | analytical | PASS; tip curve max error 2.988%, deflection profile 2.828%, bending-moment profile 1.791%, 0 broken bonds |
+| curtis_cantilever | Guo/Curtis flexible-fiber cantilever load curve and profiles | analytical | PASS; tip curve max error 2.795%, deflection profile 2.684%, bending-moment profile 1.636%, 0 broken bonds |
 | sphere haff | Haff law + LAMMPS | law + cross-code | PASS at curve level; clump/rod claims withheld pending multisphere energy audit |
 | angle_of_repose | empirical (none exact) | qualitative | PASS; trends only; default bounded smoke gate PASSes 4/4 with committed pass-criterion graph; full sweep stands on real frictional wall |
 | column_collapse | Lube/Lajeunesse (empirical) + intended LAMMPS cross-check | benchmark audit | WITHHELD; DIRT inserted only 60–72% of requested particles while LAMMPS used full counts, so old aspect labels, exponents, and cross-code conclusions are invalid |
-| lebc_shear | Lun / extended kinetic theory + LAMMPS / Fortran / LIGGGHTS | kinetic theory + cross-code | PASS for frictionless stress comparison; μ(I), Φ(I), and Walton dashboards omitted |
-| hopper_beverloo | Beverloo (empirical) + Choi/Kudrolli/Bazant quasi-2D experiment | empirical correlation / published slot exponent | PASS; exponent 1.53 vs 1.5 and published 1.48; prefactor untested |
+| lebc_shear | Lun / extended kinetic theory + LAMMPS / Fortran / LIGGGHTS | kinetic theory + cross-code | PASS for frictionless stress comparison, not repeated since the December 2026 fixes; μ(I), Φ(I), and Walton dashboards omitted |
+| hopper_beverloo | Beverloo (empirical) + Choi/Kudrolli/Bazant quasi-2D experiment | empirical correlation / published slot exponent | PASS; exponent 1.57 vs 1.5 and published 1.48; prefactor untested |
 | plate_sinkage | Bekker form only | empirical / qualitative | DIAGNOSTIC; shallow trend plausible, deep-sinkage departure unresolved; no soil-specific parameter claim |
-| mankoc_silo | Mankoc et al. (2007) Granular Matter 9(6):407-414 (`arXiv:0707.4550`) 2D flat-bottom silo | empirical / paper benchmark | PASS (7/7 gates) across `R = 1.5..100`; `n = 1.5458` (`R² = 0.999915`), `C'_* = 1.2868` vs `1.0904` (18.01%), `b = 0.457`, Mankoc log-RMS `0.1137 < 0.1417` asymp. Beverloo `k=1`, `R_c ≈ 5` jamming onset; `R = 1.5, 2.0` jam-dominated (`N < 15`) |
-| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.022%`, rotating drum clumps steady avalanching `Δθ = 0.315°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput on `elizabeth-hpc`: granular `0.63–0.68×` (3.75× at 8r), rigid drum `1.11×` (1r) to `0.73×` (8r), BPM `0.15×` (`tag_to_index` HashMap per-step bottleneck) |
+| mankoc_silo | Mankoc et al. (2007) Granular Matter 9(6):407-414 (`arXiv:0707.4550`) 2D flat-bottom silo | empirical / paper benchmark | PASS (7/7 gates) across `R = 1.5..100`; `n = 1.5487` (`R² = 0.999980`), `C'_* = 1.2892` vs `1.0904` (18.23%), `b = 0.397`, Mankoc log-RMS `0.0677 < 0.1426` asymp. Beverloo `k=1`; jamming onset between `R = 3` and `4`, not gated; `R = 1.5, 2.0` jam-dominated (`N < 15`) |
+| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.128%`, rotating drum clumps steady avalanching `Δθ = 0.213°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput: granular `0.59–0.68×` (5.39× at 8r), rigid drum `0.98×` (1r) to `0.88×` (8r), BPM `0.16×` (1r) to `0.07×` (8r) (`tag_to_index` HashMap per-step bottleneck) |
 
 ## What is not validated
 
@@ -1138,13 +1153,15 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
   use it.
 - **BPM rock compression.** The earlier pass gripped the wrong particles. The specimen
   needs a calibration and a stress recorder that includes bond shear.
-- **Wet-heap trend.** The high-liquid heap no longer exceeds the dry one by the gate.
+- **Wet-heap trend.** The high-liquid heap no longer exceeds the dry one by the gate, and
+  one run per case cannot decide the trend.
 - **Wet-fiber agglomerate breakage.** Four broad-tolerance points are insufficient;
   a larger, better-resolved sweep is required.
 - **Granular-temperature conductivity.** The bounded smoke run checks only sign,
   finiteness, and order of magnitude; it is not scientific validation.
 - **Plate sinkage at depth.** The deep-sinkage departure is unresolved and no
-  soil-specific Bekker parameters are claimed.
+  soil-specific Bekker parameters are claimed. The harness gate has passed and failed as
+  the neighbor list changed.
 - **Column collapse.** The retained sweep used incomplete DIRT insertions and
   unmatched LAMMPS initial beds. A shared complete coordinate set is required
   before any runout exponent or cross-code conclusion is reported.
@@ -1171,25 +1188,25 @@ on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
 1. **Hertzian granular pour/packing (`granular_pour`, `GRANULAR`):** 1,000
    glass spheres (`R = 2 mm`, `E = 50 MPa`, `e = 0.5`, `μ = 0.3`) pouring under
    gravity onto a frictional floor wall. **PASS**: settled mean height
-   `⟨z⟩_final` agrees to **0.022%** (`13.8560 mm` vs `13.8529 mm`), bulk
-   packing fraction `φ` agrees to **0.022%** (`0.5715` vs `0.5716`), and
-   full-trajectory `⟨z(t)⟩` RMSE is **0.040%** (gate `≤ 2%`). Scaling (16,000
-   atoms × 3,000 steps): DIRT `15.55 → 58.31 M atom-steps/s` (`3.75×` at 8
-   ranks, `0.63–0.68×` of LAMMPS `22.89 → 86.74 M`, `3.79×`).
+   `⟨z⟩_final` agrees to **0.128%** (`13.8707 mm` vs `13.8529 mm`), bulk
+   packing fraction `φ` agrees to **0.128%** (`0.5709` vs `0.5716`), and
+   full-trajectory `⟨z(t)⟩` RMSE is **0.045%** (gate `≤ 2%`). The height
+   difference was `0.022%` before the December 2026 fixes. Scaling (16,000
+   atoms × 3,000 steps): DIRT `16.99 → 91.49 M atom-steps/s` (`5.39×` at 8
+   ranks, `0.59–0.68×` of LAMMPS `25.00 → 152.97 M`, `6.12×`).
 2. **Rotating drum with multi-sphere rigid clumps (`rotating_drum`, `RIGID` +
    `GRANULAR`):** 300 touching 2-sphere rigid dimers (600 sub-spheres) in a
    rotating drum (`R_drum = 50 mm`, `Ω = 3 rad/s`, `μ = 0.5`, run for `2.5 s`
    / `250,000` steps through initial lift-up to `~47°` at `t ≈ 0.39 s` and six
    periodic slumping/avalanching cycles between `~29°` and `~46°`). **PASS**:
    over the post-avalanche steady window (`t ∈ [1.2, 2.5] s`), both codes
-   satisfy the plateau gate (`|dθ/dt| = 2.31°/s` DIRT, `1.87°/s` LAMMPS vs
-   gate `≤ 5.0°/s`, `< 1.4%` of `Ω = 171.9°/s`), steady-state bed COM lift
-   angle agrees to **0.315°** (`37.669°` vs `37.983°`, gate `≤ 3.0°`), and COM
-   radial offset agrees to **0.120% of `R_drum`** (`39.340 mm` vs `39.280 mm`,
+   satisfy the plateau gate (`|dθ/dt| = 2.21°/s` DIRT, `1.87°/s` LAMMPS vs
+   gate `≤ 5.0°/s`, `< 1.3%` of `Ω = 171.9°/s`), steady-state bed COM lift
+   angle agrees to **0.213°** (`37.771°` vs `37.983°`, gate `≤ 3.0°`), and COM
+   radial offset agrees to **0.217% of `R_drum`** (`39.388 mm` vs `39.280 mm`,
    gate `≤ 5%`). Scaling (8,000 atoms / 4,000 dimers × 3,000 steps,
-   1D axial decomposition): DIRT `8.61 → 32.12 M atom-steps/s` (`3.73×` at 8
-   ranks; **`1.11×` faster than LAMMPS on 1 rank**, `0.89–0.90×` on 2–4 ranks,
-   `0.73×` on 8 ranks).
+   1D axial decomposition): DIRT `9.26 → 51.49 M atom-steps/s` (`5.56×` at 8
+   ranks; `0.96–0.98×` of LAMMPS on 1–2 ranks, `0.88–0.89×` on 4–8 ranks).
 3. **Bonded-particle uniaxial tension/breakage (`bpm_tension`, `BPM`):**
    21×6×6 3D bonded bar (756 atoms, 1,980 bonds, `bpm/spring smooth no` vs
    `DemBondPlugin` `axial_strain` breakage). **PASS**: elastic slope agrees to
@@ -1197,8 +1214,11 @@ on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
    tensile force (`720.556326 N`) and failure strain (`0.0100`) match to all
    printed digits (`0.0%`), and post-fracture broken bond count matches
    **exactly** (`432` vs `432`). Scaling (11,520 atoms / 32,496 bonds × 4,000
-   steps): DIRT `2.79 → 7.15 M` (1→4 ranks, `2.56×`) dropping to `4.22 M` at 8
-   ranks (`0.08–0.15×` of LAMMPS `18.53 → 54.60 M`).
+   steps): DIRT `3.53 → 8.45 M` (1→4 ranks, `2.39×`) and `8.27 M` at 8
+   ranks (`0.07–0.16×` of LAMMPS `21.86 → 110.69 M`).
+
+LAMMPS itself ran up to `2.2×` faster than in the previous table, so the throughput
+changes reflect the state of the machine as well as the code.
 
 ![Case 1: Granular pour parity](bench_lammps_head_to_head/plots/case1_granular_pour.png)
 ![Case 2: Rotating drum rigid clumps parity](bench_lammps_head_to_head/plots/case2_rotating_drum.png)
@@ -1209,7 +1229,7 @@ on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
 models, not physical truth against experiment. Case 2 uses non-overlapping
 touching dimers (exact analytical parallel-axis inertia in both codes) and an
 example-local rotating cylinder wall (`dirt_wall::WallCylinder` does not yet
-support `omega`). Case 3 exposes a concrete performance gap (`0.15×` of LAMMPS)
+support `omega`). Case 3 exposes a concrete performance gap (`0.07–0.16×` of LAMMPS)
 driven by `dirt_bond::bond_force` rebuilding a `HashMap<u32, usize>` every
 timestep and thin-subdomain halo bloat at 8 ranks. Full details and reproduction
 commands live in [`bench_lammps_head_to_head/README.md`](bench_lammps_head_to_head/README.md).
@@ -1240,24 +1260,28 @@ at blade start is 3e-16 to 5e-12 J, against about 2e-10 J during spreading.
 **Pass band.** PASS iff the DIRT time-mean lies within the Escano mean ± 2 ×
 Escano's reported frame-to-frame SD.
 
-**Where it ran.** Mac minis (aarch64-apple-darwin), except `nist_pst_40um`,
-which ran on elizabeth-hpc (x86_64). Details are in
+**Where it ran.** The 67 µm, Fig. 8 and NIST rows are from a December 2026 re-run on
+x86_64. The 23 µm and size-trend rows are older: aarch64-apple-darwin, before the
+contact-history fix. No verdict changed. Details are in
 [`bench_lpbf_recoating/README.md`](bench_lpbf_recoating/README.md).
 
 | Observable | DIRT | Reference / band | Verdict |
 |---|---|---|---|
 | Fig. 8 wall friction −a/g, single 67 µm sphere (verification) | μ_Al = 0.2502, μ_gr = 0.1801 | 0.25 / 0.18 ± 5% | PASS |
-| Fig. 3 dynamic AoR, 67 µm | 21.2 ± 0.6° (63 snapshots) | 36 ± 2° → [32, 40]° | **FAIL** |
-| Fig. 4 slope Ra, 67 µm | 10.3 ± 2.5 µm | 38 ± 11 → [16, 60] µm | **FAIL** |
-| Fig. 5 slope surface flow speed, 67 µm | 13.3 ± 1.7 mm/s | 77 ± 7 → [63, 91] mm/s | **FAIL** |
-| Fig. 6 cluster speed, 67 µm | 13.0 ± 1.4 mm/s | cluster B 67 ± 15 → [37, 97] mm/s | **FAIL** |
-| Fig. 3 dynamic AoR, 23 µm | 17.7 ± 0.9° (47 snapshots) | 45 ± 4° → [37, 53]° | **FAIL** |
-| Fig. 4 slope Ra, 23 µm | 15.1 ± 2.0 µm | 20 ± 6 → [8, 32] µm | PASS |
-| Fig. 5 slope surface flow speed, 23 µm | no downslope-moving surface grains (NaN) | 50 ± 14 → [22, 78] mm/s | **FAIL** |
-| PSD trends (AoR, v_slope, Ra/d̄ ordering) | AoR reversed (−3.5°); Ra/d̄ 0.66 vs 0.15 correct | all three Escano orderings | **FAIL** |
-| NIST Sec. 3: fastest flow ≥ several layers up, on heap incline (40 µm, the NIST operating point) | max 108 mm/s at x − x_b = 0.70 mm, z = 0.38 mm | in front of blade, z ≥ gap + 2·D50 | PASS |
-| Same check at a 100 µm gap (our choice, not a NIST point) | max 85 mm/s at z = 0.10 mm (heap toe) | z ≥ 0.177 mm | FAIL |
-| NIST Sec. 4 layer solid fraction / PSD shift | φ = 0.235 (40 µm), 0.244 (100 µm) | no number in the report | WITHHELD |
+| Fig. 3 dynamic AoR, 67 µm | 20.9 ± 0.5° (63 snapshots) | 36 ± 2° → [32, 40]° | **FAIL** |
+| Fig. 4 slope Ra, 67 µm | 8.4 ± 1.3 µm | 38 ± 11 → [16, 60] µm | **FAIL** |
+| Fig. 5 slope surface flow speed, 67 µm | 12.8 ± 1.6 mm/s | 77 ± 7 → [63, 91] mm/s | **FAIL** |
+| Fig. 6 cluster speed, 67 µm | 12.2 ± 0.4 mm/s | cluster B 67 ± 15 → [37, 97] mm/s | **FAIL** |
+| Fig. 3 dynamic AoR, 23 µm (older run) | 17.7 ± 0.9° (47 snapshots) | 45 ± 4° → [37, 53]° | **FAIL** |
+| Fig. 4 slope Ra, 23 µm (older run) | 15.1 ± 2.0 µm | 20 ± 6 → [8, 32] µm | PASS |
+| Fig. 5 slope surface flow speed, 23 µm (older run) | no downslope-moving surface grains (NaN) | 50 ± 14 → [22, 78] mm/s | **FAIL** |
+| PSD trends (AoR, v_slope, Ra/d̄ ordering; older run) | AoR reversed (−3.5°); Ra/d̄ 0.66 vs 0.15 correct | all three Escano orderings | **FAIL** |
+| NIST Sec. 3: fastest flow ≥ several layers up, on heap incline (40 µm, the NIST operating point) | max 109 mm/s at x − x_b = 0.70 mm, z = 0.38 mm | in front of blade, z ≥ gap + 2·D50 | PASS |
+| Same check at a 100 µm gap (our choice, not a NIST point) | max 84 mm/s at z = 0.173 mm | z ≥ 0.177 mm | FAIL |
+| NIST Sec. 4 layer solid fraction / PSD shift | φ = 0.217 (40 µm), 0.241 (100 µm) | no number in the report | WITHHELD |
+
+The three Escano figures are from the older complete run; the NIST figure is from the
+re-run.
 
 ![Escano heap snapshots](bench_lpbf_recoating/plots/escano_heap_snapshots.png)
 ![Escano AoR and roughness](bench_lpbf_recoating/plots/escano_repose_and_roughness.png)
@@ -1298,4 +1322,4 @@ calibrating to the very targets would make the gates circular.
 5. Escano's ± values are within-video fluctuation, not repeatability.
 6. The Fig. 8 gate is a self-consistency check, because the wall μ was chosen
    to give the measured value.
-7. In `nist_pst_40um`, 3 of the 4200 grains left the domain.
+7. In `nist_pst_40um`, 2 of the 4200 grains left the domain.

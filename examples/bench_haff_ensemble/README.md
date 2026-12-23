@@ -45,7 +45,10 @@ the first seed when a compatible LAMMPS binary is available.
 
 *Cooling curves and Haff-fit residuals for the three Haff examples. The optional
 LAMMPS curve is shown where the local LAMMPS binary can run the matched case.
-Latest committed run: PASS.*
+Latest committed run: PASS, 39/39; the LAMMPS curve covers the spheres only.*
+
+The median fitted `tc` is 0.54 (spheres), 0.54 (clumps) and 1.52 (rods) times the
+estimate. The lowest single seed is 0.51, close to the lower limit of 0.5.
 
 ## References
 

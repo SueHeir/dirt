@@ -92,6 +92,10 @@ sign fix both inactive; CSV pair/freeze columns read zero).
 
 ## Measured results (M-series Mac, single rank, 5000 particles, 225k steps)
 
+These timings are from an older run and have not been repeated. The committed
+`config_*.toml` files now insert 20000 particles and stop on the overlap guard, both
+before and after the December 2026 fixes.
+
 **A. Performance** — wall time by phase (`bench.sh` section A):
 
 | variant            | fill [s] | empty [s] | total [s] | speedup |
@@ -116,9 +120,10 @@ re-piled discharge sleeps fully (KE = 0, 97% pairs skipped) by the end.
 ![Hopper quiescence validation](plots/hopper_quiescence_validation.png)
 
 *Short matched `val_*.toml` run: coherence is plotted against the baseline
-reference discharge curve and fill-height reference. Latest regenerated figure:
-PASS, fill-height delta 0.19 mm and discharge within ±1% of baseline; phase wall
-times are shown for the same run.*
+reference discharge curve and fill-height reference. Latest run: FAIL. The discharge
+curves differ by up to 1.17%, outside the ±1% gate (0.5% before the contact-history fix);
+the fill-height delta of 0.25 mm passes. Phase wall times are shown for the same run,
+which is 1.16× faster with coherence.*
 
 Key findings:
 

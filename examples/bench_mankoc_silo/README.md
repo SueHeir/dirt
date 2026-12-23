@@ -52,7 +52,7 @@ python3 examples/bench_mankoc_silo/sweep.py graph      # fit, validate, plot
 ## Latest Full-Sweep Results (`elizabeth-hpc`, `x86_64`)
 
 - **Status:** **PASS (7/7 gates)** across `R = 1.5..100` (13 cases: 11 resolved flow `R = 2.5..100`, 2 jam-dominated `R = 1.5, 2.0`).
-- **Asymptotic Beverloo exponent (`R >= 10`):** `n = 1.5458` (target `1.50 ± 0.15`), `R² = 0.999915`.
-- **Mankoc Eq. (3) fit:** `C'_* = 1.2868` (Mankoc 2D ref `1.0904`, rel. err `18.01%`), `b = 0.4573` (ref `0.23`), log-RMS `= 0.1137` (`< 0.1417` for asymptotic Beverloo `k = 1`).
-- **Jamming transition:** `R <= 4.0` exhibits arches/jams (23, 19, 4, 1, 2 jams); `R >= 5.0` flows continuously (0 jams), matching Mankoc Section II.A (`R_c ≈ 5`).
+- **Asymptotic Beverloo exponent (`R >= 10`):** `n = 1.5487` (target `1.50 ± 0.15`), `R² = 0.999980`.
+- **Mankoc Eq. (3) fit:** `C'_* = 1.2892` (Mankoc 2D ref `1.0904`, rel. err `18.23%`), `b = 0.3973` (ref `0.23`), log-RMS `= 0.0677` (`< 0.1426` for asymptotic Beverloo `k = 1`). Before the December 2026 fixes: `b = 0.4573`, log-RMS `= 0.1137`.
+- **Jamming transition (not gated):** `R <= 3.0` exhibits arches/jams (23, 19, 3, 1 jams); `R >= 4.0` flows continuously (0 jams). The onset is below Mankoc Section II.A (`R_c ≈ 5`); `R = 4.0` jammed twice before the December 2026 fixes, and each `R` is a single run.
 

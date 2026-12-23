@@ -46,7 +46,7 @@ PASS.*
 orange curve is a digitized FEM reference from Guo et al. Fig. 14(b), step 3
 at `α = 1.885 s^-1`; the blue curve is the DIRT final unloaded profile. Latest
 run PASS with RMS `|Δ(y/L)| = 0.0271`, max `0.0556`, free-end error `25.9%`,
-and tail curvature 3.82% of the fixed-end peak.*
+and tail curvature 3.80% of the fixed-end peak.*
 
 ## Breakage scenarios — see [`../fiber_bond_breakage`](../fiber_bond_breakage)
 

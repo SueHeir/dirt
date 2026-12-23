@@ -32,22 +32,25 @@ under `data/`, and regenerates the plots below.
 
 *Normalized free-end deflection from DIRT overlaid on the Euler-Bernoulli
 small-deflection beam-theory curve. Latest run: PASS, max relative error
-2.988%, with all 9 bonds intact.*
+2.795%, with all 9 bonds intact.*
 
 ![Moment and deflection profiles](plots/moment_deflection_profiles.png)
 
 *Deflection and bending-moment distributions along the fiber at normalized load
 0.45, the analog of the paper's Fig. 4 case. Latest run: PASS, max absolute
-profile error 2.828% for deflection and 1.791% for bending moment.*
+profile error 2.684% for deflection and 1.636% for bending moment.*
 
 Current quantitative gate from `data/results.csv` and `data/target_profile.csv`:
 
 | check | latest error | gate |
 | --- | ---: | ---: |
-| tip deflection curve | 2.988% | 3% relative |
-| deflection profile | 2.828% | 3% absolute |
-| bending-moment profile | 1.791% | 3% absolute |
+| tip deflection curve | 2.795% | 3% relative |
+| deflection profile | 2.684% | 3% absolute |
+| bending-moment profile | 1.636% | 3% absolute |
 | broken bonds | 0 | 0 |
+
+The errors were 2.988%, 2.828% and 1.791% before the static-group fix of December 2026,
+when the group masks could point at the wrong spheres.
 
 ## Reference
 

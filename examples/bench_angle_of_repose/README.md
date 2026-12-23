@@ -154,17 +154,18 @@ the primary validation.
 | μ | mean θ_r | std |
 |---|----------|-----|
 | 0.0 | 0.0° | 0.0° |
-| 0.1 | 1.9° | 0.6° |
-| 0.2 | 8.1° | 0.4° |
-| 0.3 | 10.1° | 0.9° |
-| 0.4 | 13.6° | 0.9° |
-| 0.5 | 13.5° | 0.9° |
+| 0.1 | 1.1° | 0.6° |
+| 0.2 | 7.8° | 0.6° |
+| 0.3 | 11.1° | 0.1° |
+| 0.4 | 11.8° | 0.8° |
+| 0.5 | 13.2° | 0.7° |
 
 θ_r rises monotonically within the stochastic slack, is flat (≈ 0°) at μ = 0,
 has a small but nonzero slope by μ = 0.1, and climbs into the collapse-heap band
 by μ = 0.3–0.5. Absolute angles vary within the quoted spread between
 independent random packs; the trend is reproducible. (`graph` PASSes on this
-data.)
+data.) The largest changes from the run before the December 2026 fixes are 13.6° to
+11.8° at μ = 0.4 and 10.1° to 11.1° at μ = 0.3.
 
 The "lift the cylinder" protocol, per case:
 1. **fill** — 1200 mobile spheres are inserted inside a narrow 25 mm cylinder
@@ -230,8 +231,8 @@ declared in `smoke.toml`; the full-scale sweep and tolerances remain in
 ```
   mu   theta_r mean +/- std (deg)   reps   N each
   0.00      0.00 +/- 0.00              3    1200     frictionless -> flat
-  0.30     10.57 +/- 0.71              3    1200     mid-friction, in band
-  0.50     13.69 +/- 0.27              3    1200     high friction, in band
+  0.30     10.41 +/- 0.15              3    1200     mid-friction, in band
+  0.50     13.68 +/- 0.18              3    1200     high friction, in band
 ```
 
 ![Bounded smoke gate](plots/smoke_gate.png)

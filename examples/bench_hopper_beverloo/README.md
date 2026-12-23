@@ -142,7 +142,7 @@ flat-bottom silo and `3 mm` grains at `8.3 d` depth, while DIRT uses a wedge hop
 ![Published orifice-width comparison](plots/published_orifice_comparison.png)
 
 *Normalized DIRT discharge-rate scaling compared with Choi et al.'s published
-quasi-2D silo fit. Latest run: PASS; DIRT exponent 1.53 remains inside the
+quasi-2D silo fit. Latest run: PASS; DIRT exponent 1.57 remains inside the
 unchanged full-run ±0.25 gate and close to the published 1.48 slot exponent.*
 
 ## How to Run
@@ -206,14 +206,15 @@ cargo run --release --example bench_hopper_beverloo --no-default-features -- \
 **Validated.** The discharge is steady and the exponent matches the 2D-slot
 Beverloo form:
 
-- fitted exponent ≈ **1.53** (target 3/2; well within tolerance), `R²` ≈ **0.9995**,
+- fitted exponent ≈ **1.57** (target 3/2; within the ±0.25 tolerance), `R²` ≈ **0.99995**
+  (1.53 and 0.9995 before the December 2026 fixes),
 - `W` rises monotonically with `D` and the curve points toward `W → 0` near
   `D ≈ k·d`, confirming the `(D − k·d)^{3/2}` form (not a bare `D^{3/2}`).
 
-The fitted exponent sits close to 3/2 for this run. Small shifts are expected for
+The fitted exponent is 0.07 above 3/2 for this run. Small shifts are expected for
 a finite hopper with a modest range of `(D − k·d)` and a converging wedge feed; the
 law is exact only in the large-silo / small-orifice asymptote. The fit is
-essentially a perfect power law (`R²` ≈ 0.9995).
+essentially a perfect power law (`R²` ≈ 0.99995).
 
 ## Assumptions
 

@@ -25,12 +25,14 @@ Tegzes et al. (1999).
 ![wet repose trend](plots/wet_repose_trend.png)
 
 *Static angle of repose for dry, low-liquid, and higher-liquid heaps. Latest run:
-FAIL, high-liquid angle exceeds dry by `0.53 deg` against a `2.00 deg` trend gate
+FAIL, high-liquid angle exceeds dry by `1.25 deg` against a `2.00 deg` trend gate
 (`2.71 deg` before the contact-history fix).*
 
 The earlier PASS is withdrawn: it came from runs that lost contact history when the
-neighbor list swapped the order of a pair. The low-liquid heap is `2.73 deg` above dry,
-so the angle does not rise steadily with liquid volume.
+neighbor list swapped the order of a pair. The angles are `12.54`, `13.25` and
+`13.79 deg` for the dry, low-liquid and high-liquid heaps. Each is a single run of 260
+particles, and the difference changed from `0.53` to `1.25 deg` when only the neighbor
+list changed, so one run per case cannot decide this trend.
 
 The sweep also runs a dry identity guard: the default dry config and an explicit
 `liquid_bridge_model = "off"` config with nonzero liquid parameters produce

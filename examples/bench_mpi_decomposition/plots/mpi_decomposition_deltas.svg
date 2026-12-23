@@ -24,9 +24,9 @@
 <rect x="109.1" y="408.0" width="41.0" height="0.0" fill="#2878b5"><title>n2 (2x1x1) tag_delta = 0.000e+00</title></rect>
 <text class="tick" x="129.6" y="403.2" text-anchor="middle">0</text>
 <rect x="255.5" y="290.4" width="41.0" height="117.6" fill="#2878b5"><title>n2 (2x1x1) momentum_match = 2.546e-23</title></rect>
-<rect x="401.9" y="171.9" width="41.0" height="236.1" fill="#2878b5"><title>n2 (2x1x1) ke_match = 7.501e-16</title></rect>
-<rect x="548.3" y="189.3" width="41.0" height="218.7" fill="#2878b5"><title>n2 (2x1x1) pos = 5.962e-17</title></rect>
-<rect x="694.7" y="139.8" width="41.0" height="268.2" fill="#2878b5"><title>n2 (2x1x1) vel = 7.815e-14</title></rect>
+<rect x="401.9" y="175.4" width="41.0" height="232.6" fill="#2878b5"><title>n2 (2x1x1) ke_match = 4.501e-16</title></rect>
+<rect x="548.3" y="195.5" width="41.0" height="212.5" fill="#2878b5"><title>n2 (2x1x1) pos = 2.432e-17</title></rect>
+<rect x="694.7" y="150.0" width="41.0" height="258.0" fill="#2878b5"><title>n2 (2x1x1) vel = 1.781e-14</title></rect>
 <rect x="160.3" y="408.0" width="41.0" height="0.0" fill="#d95f02"><title>n4 (2x2x1) tag_delta = 0.000e+00</title></rect>
 <text class="tick" x="180.8" y="403.2" text-anchor="middle">0</text>
 <rect x="306.7" y="287.0" width="41.0" height="121.0" fill="#d95f02"><title>n4 (2x2x1) momentum_match = 4.173e-23</title></rect>

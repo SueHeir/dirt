@@ -21,7 +21,7 @@ across the whole decay), whereas the bare log-log slope only reaches −2
 asymptotically at `t ≫ tc`. A dilute gas cools slowly, so a finite run reaches a
 moderate `t/tc` and a shallower slope; the R² of the 1/√T fit is the robust
 validation. The 4-sphere rod, with its larger `tc` and slower cooling, now runs long
-enough to reach `t/tc ≈ 13`; the fitted late-window slope is about −1.84, inside the
+enough to reach `t/tc ≈ 12`; the fitted late-window slope is about −1.81, inside the
 unchanged `−2.3 < slope < −1.6` gate while still short of the formal `t/tc → ∞`
 limit.
 
@@ -86,8 +86,8 @@ fit and the −2 slope.
 starts at `T_rot=0` and LAMMPS starts already spinning (from the rigid-body
 velocity projection), so the early transient is discarded and the equilibration point
 is treated as a fresh start (time re-zeroed, `T` re-normalized there). The DIRT
-curve follows the Haff fit to `t/tc ≈ 13`, where the fitted late-time slope is
-about −1.84 and still approaching the −2 asymptote. If the optional LAMMPS run is
+curve follows the Haff fit to `t/tc ≈ 12`, where the fitted late-time slope is
+about −1.81 and still approaching the −2 asymptote. If the optional LAMMPS run is
 available, it is overlaid on the same panel. *Right:* DIRT's full energy partition
 (translational and rotational), showing the start-up transient that is skipped on
 the left.
