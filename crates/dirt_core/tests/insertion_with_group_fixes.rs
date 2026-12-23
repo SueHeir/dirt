@@ -95,8 +95,9 @@ fn assert_velocities(trace: &[Vec<f64>], first: f64, later: f64) {
     for (step, row) in trace.iter().enumerate() {
         for (tag, &vz) in row.iter().enumerate() {
             let expected = if tag < known { later } else { first };
+            let tolerance = f64::max(1.0e-12, 8.0 * Real::EPSILON as f64 * expected.abs());
             assert!(
-                (vz - expected).abs() < 1.0e-12,
+                (vz - expected).abs() < tolerance,
                 "step {step}, tag {tag}: {vz}"
             );
         }

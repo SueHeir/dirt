@@ -233,8 +233,8 @@ fn a_collision_across_a_periodic_rank_boundary_matches_one_in_mid_box() {
 
 /// Fifty dimers that start in a corner of the box, moving at up to 0.8 m/s per axis.
 ///
-/// The dimers cross the skin faster than the list is sorted. SOIL does not migrate slower
-/// particles, because each sort restarts its displacement check.
+/// The dimers cross the skin faster than the list is sorted, so rebuilds caused by motion fall
+/// between the sorts. Both wrap and migrate the bodies.
 #[cfg(feature = "mpi_backend")]
 fn gas(grid: [usize; 3], seed: u64) -> BTreeMap<u32, State> {
     let case = Case {

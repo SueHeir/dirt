@@ -9,10 +9,15 @@ use dirt_clump::{
 use dirt_fixes::{apply_gravity, GravityConfig};
 use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
-use soil_core::{Atom, AtomDataRegistry, ParticleSimScheduleSet};
+use soil_core::{Atom, AtomDataRegistry, ParticleSimScheduleSet, Real};
 
 const G: f64 = -9.81;
 const DT: f64 = 1.0e-5;
+
+/// Allowed relative error: `double` in double precision, a few roundings of `Real` below that.
+fn tolerance(double: f64) -> f64 {
+    f64::max(double, 8.0 * Real::EPSILON as f64)
+}
 
 fn initial(atoms: Res<Atom>, mut bodies: ResMut<MultisphereBodyStore>) {
     for body in &mut bodies.bodies {
@@ -63,7 +68,7 @@ fn clump(
 fn assert_falls_at_g(name: &str, spheres: &[([f64; 3], f64)]) {
     let (atoms, registry, bodies) = clump(name, spheres);
     let body_mass = bodies.bodies[0].total_mass;
-    let atom_mass: f64 = (0..spheres.len()).map(|i| atoms.mass[i]).sum();
+    let atom_mass: f64 = (0..spheres.len()).map(|i| atoms.mass[i] as f64).sum();
 
     let mut app = App::new();
     app.add_resource(atoms);
@@ -92,11 +97,14 @@ fn assert_falls_at_g(name: &str, spheres: &[([f64; 3], f64)]) {
         app.run();
     }
     let ratio = (speed(&app) - start) / (100.0 * DT * G);
-    assert!((ratio - 1.0).abs() < 1.0e-12, "{name} falls at {ratio} g");
+    assert!(
+        (ratio - 1.0).abs() < tolerance(1.0e-12),
+        "{name} falls at {ratio} g"
+    );
     let bodies = app.get_resource_ref::<MultisphereBodyStore>().unwrap();
     assert_eq!(bodies.bodies[0].omega, [0.0; 3], "{name} turns");
     assert!(
-        (atom_mass / body_mass - 1.0).abs() < 1.0e-12,
+        (atom_mass / body_mass - 1.0).abs() < tolerance(1.0e-12),
         "{name}: sub-sphere mass {atom_mass:e}, body mass {body_mass:e}"
     );
 }
@@ -151,7 +159,8 @@ fn a_contact_force_keeps_its_lever_arm_under_gravity() {
 
     let bodies = app.get_resource_ref::<MultisphereBodyStore>().unwrap();
     let body = &bodies.bodies[0];
-    assert!((body.force[2] - (2.0 + weight)).abs() < 1.0e-14);
-    assert!((body.torque[1] + 0.0011 * 2.0).abs() < 1.0e-16);
+    let (force, torque) = (2.0 + weight, -0.0011 * 2.0);
+    assert!((body.force[2] - force).abs() < f64::max(1.0e-14, tolerance(0.0) * force));
+    assert!((body.torque[1] - torque).abs() < f64::max(1.0e-16, tolerance(0.0) * -torque));
     assert_eq!([body.torque[0], body.torque[2]], [0.0; 2]);
 }
