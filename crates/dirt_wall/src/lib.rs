@@ -10,7 +10,7 @@
 //! `rolling_friction_ij`, `twisting_friction_ij`, …). Because a wall is treated
 //! as infinitely massive and infinitely flat, the **effective radius is the
 //! particle radius** (`R* = particle_radius`) and the reduced mass is the
-//! particle mass.
+//! particle mass, or the body mass for a clump sphere.
 //!
 //! Beyond the normal force + damping, walls apply:
 //!
@@ -62,7 +62,7 @@
 //!
 //! All wall types treat the wall as having infinite mass and infinite radius
 //! for contact mechanics, so the effective radius equals the particle radius
-//! and the reduced mass equals the particle mass.
+//! and the reduced mass equals the particle mass, or the body mass for a clump sphere.
 //!
 //! # Motion Types
 //!

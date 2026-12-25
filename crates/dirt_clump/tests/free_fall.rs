@@ -1,6 +1,6 @@
 //! A clump in free fall must accelerate at `g` without turning, whether or not its spheres overlap.
 
-use dirt_atom::{CentralForce, DemAtom};
+use dirt_atom::{BodyMass, CentralForce, DemAtom};
 use dirt_clump::body::{integrate_body_final, integrate_body_initial};
 use dirt_clump::{
     aggregate_clump_forces, insert_clump, ClumpAtom, ClumpDef, ClumpSphereConfig,
@@ -41,6 +41,9 @@ fn clump(
     registry.register_for_atoms(DemAtom::new(), &atoms).unwrap();
     registry
         .register_for_atoms(ClumpAtom::new(), &atoms)
+        .unwrap();
+    registry
+        .register_for_atoms(BodyMass::default(), &atoms)
         .unwrap();
     let mut bodies = MultisphereBodyStore::new();
     let def = ClumpDef {

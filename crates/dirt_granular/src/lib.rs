@@ -14,6 +14,9 @@
 //!   LAMMPS/Zunker-Kamrin particle-pair rigid-flat transform for
 //!   loading/yield/unloading.
 //!
+//! The reduced mass `m_r` that sets the damping counts a clump sphere with the mass of its whole
+//! body; see [`dirt_atom::reduced_damping_mass`]. So does the rolling inertia `I_r` below.
+//!
 //! ## Tangential contact
 //! - **Mindlin** — incremental spring-history model with Coulomb friction cap `μ |F_n|`.
 //!   Spring displacement is stored per-contact and rotated to stay in the tangent plane

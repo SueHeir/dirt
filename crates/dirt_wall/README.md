@@ -4,7 +4,7 @@ Wall contact forces for DIRT (DEM) simulations: Hertz normal contact with viscou
 
 ## What it does
 
-Parses `[[wall]]` entries from the TOML config, resolves each wall's material against the `[[dem.materials]]` table, and computes wall–particle contact forces every timestep. Walls have infinite mass and infinite radius, so the effective radius is the particle radius and the reduced mass is the particle mass. Plane walls can move (constant velocity, sinusoidal oscillation, or servo force-feedback); STL/BVH triangle-mesh walls (`type = "mesh"`) support rigid-body translation, sinusoidal wiggle, rotation, and combined translation+rotation without BVH rebuilds, plus per-mesh MPI-reduced force and torque reaction telemetry; cylinder, sphere, and region walls are static. Walls carry an optional `name` for runtime enable/disable and an optional `temperature` field.
+Parses `[[wall]]` entries from the TOML config, resolves each wall's material against the `[[dem.materials]]` table, and computes wall–particle contact forces every timestep. Walls have infinite mass and infinite radius, so the effective radius is the particle radius and the reduced mass is the particle mass, or the body mass for a clump sphere. Plane walls can move (constant velocity, sinusoidal oscillation, or servo force-feedback); STL/BVH triangle-mesh walls (`type = "mesh"`) support rigid-body translation, sinusoidal wiggle, rotation, and combined translation+rotation without BVH rebuilds, plus per-mesh MPI-reduced force and torque reaction telemetry; cylinder, sphere, and region walls are static. Walls carry an optional `name` for runtime enable/disable and an optional `temperature` field.
 
 ## Friction & adhesion
 

@@ -18,7 +18,7 @@
 //! - `<output.dir>/trace.csv` (when `benchmark.record_every > 0`): MPI-reduced
 //!   physical observables for head-to-head physics parity verification.
 
-use dirt_atom::{DemAtom, MaterialTable, SQRT_5_6};
+use dirt_atom::{damping_mass, BodyMass, DemAtom, MaterialTable, SQRT_5_6};
 use dirt_clump::{insert_clump, ClumpRegistry, MultisphereBodyStore};
 use dirt_core::dirt_fixes::FixesPlugin;
 use dirt_core::prelude::*;
@@ -304,6 +304,7 @@ fn rotating_drum_wall_force(
     let dt = atoms.dt;
     let nlocal = atoms.nlocal() as usize;
     let mut dem = registry.expect_mut::<DemAtom>("rotating_drum_wall_force");
+    let bodies = registry.get::<BodyMass>();
     let mut spring = registry.expect_mut::<DrumSpring>("rotating_drum_wall_force");
     if spring.s.len() < nlocal {
         spring.s.resize(nlocal, [0.0; 3]);
@@ -342,7 +343,7 @@ fn rotating_drum_wall_force(
         ];
 
         let mat_i = atoms.atom_type[i] as usize;
-        let m_r = atoms.mass[i] as f64;
+        let m_r = damping_mass(&atoms, bodies.as_deref(), i);
         let e_eff = material_table.e_eff_ij[mat_i][wall_mat];
         let g_eff = material_table.g_eff_ij[mat_i][wall_mat];
         let beta = material_table.beta_ij[mat_i][wall_mat];

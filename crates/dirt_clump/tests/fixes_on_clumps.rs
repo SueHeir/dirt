@@ -3,7 +3,7 @@
 //! Weight acts at the centre of mass, so the torque on a clump cannot depend on `g`. It does
 //! if a fix overwrites or rescales `Atom::force` and leaves [`CentralForce`] unchanged.
 
-use dirt_atom::{CentralForce, DemAtom};
+use dirt_atom::{BodyMass, CentralForce, DemAtom};
 use dirt_clump::{
     aggregate_clump_forces, insert_clump, ClumpAtom, ClumpDef, ClumpSphereConfig,
     MultisphereBodyStore,
@@ -59,6 +59,9 @@ fn torque(fix: usize, held: [bool; 2], g: f64) -> [f64; 3] {
     registry.register_for_atoms(DemAtom::new(), &atoms).unwrap();
     registry
         .register_for_atoms(ClumpAtom::new(), &atoms)
+        .unwrap();
+    registry
+        .register_for_atoms(BodyMass::default(), &atoms)
         .unwrap();
     let mut bodies = MultisphereBodyStore::new();
     let def = ClumpDef {

@@ -3,9 +3,9 @@
 use crate::geometry::Walls;
 use crate::mesh::MeshTelemetry;
 use crate::springs::WallSpringStore;
-use dirt_atom::{DemAtom, MaterialTable, SQRT_5_6};
+use dirt_atom::{damping_mass, BodyMass, DemAtom, MaterialTable, SQRT_5_6};
 use grass_scheduler::prelude::*;
-use soil_core::{Accum, Atom, ParticlesWith, Write};
+use soil_core::{Accum, Atom, Optional, ParticlesWith, Read, Write};
 
 fn wall_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [
@@ -273,10 +273,17 @@ fn wall_twisting_torque(
 pub fn wall_contact_force(
     mut atoms: ResMut<Atom>,
     mut walls: ResMut<Walls>,
-    particles: ParticlesWith<'_, (Write<DemAtom>, Write<WallSpringStore>)>,
+    particles: ParticlesWith<
+        '_,
+        (
+            Write<DemAtom>,
+            Write<WallSpringStore>,
+            Optional<Read<BodyMass>>,
+        ),
+    >,
     material_table: Res<MaterialTable>,
 ) {
-    particles.with(|(mut dem, mut springs)| {
+    particles.with(|(mut dem, mut springs, bodies)| {
         let nlocal = atoms.nlocal() as usize;
         let dt = atoms.dt;
 
@@ -356,8 +363,8 @@ pub fn wall_contact_force(
                 let jkr_adhesion_only =
                     use_hertz && surface_energy > 0.0 && !use_dmt && delta <= 0.0;
 
-                // Wall has infinite mass → m_reduced = m_particle
-                let m_r = atoms.mass[i] as f64;
+                // Wall has infinite mass → m_reduced = m_particle, or the body mass of a clump
+                let m_r = damping_mass(&atoms, bodies.as_deref(), i);
 
                 // Relative velocity along wall normal (subtract wall velocity)
                 let v_rel_x = atoms.vel[i][0] as f64 - wall.velocity[0];
@@ -542,7 +549,7 @@ pub fn wall_contact_force(
                 }
                 let delta = delta.min(0.5 * radius);
 
-                let m_r = atoms.mass[i] as f64;
+                let m_r = damping_mass(&atoms, bodies.as_deref(), i);
                 let v_n = atoms.vel[i][0] as f64 * nx
                     + atoms.vel[i][1] as f64 * ny
                     + atoms.vel[i][2] as f64 * nz;
@@ -680,7 +687,7 @@ pub fn wall_contact_force(
                 }
                 let delta = delta.min(0.5 * radius);
 
-                let m_r = atoms.mass[i] as f64;
+                let m_r = damping_mass(&atoms, bodies.as_deref(), i);
                 let v_n = atoms.vel[i][0] as f64 * nx
                     + atoms.vel[i][1] as f64 * ny
                     + atoms.vel[i][2] as f64 * nz;
@@ -823,7 +830,7 @@ pub fn wall_contact_force(
                     (sr.normal[0], sr.normal[1], sr.normal[2])
                 };
 
-                let m_r = atoms.mass[i] as f64;
+                let m_r = damping_mass(&atoms, bodies.as_deref(), i);
                 let v_n = atoms.vel[i][0] as f64 * nx
                     + atoms.vel[i][1] as f64 * ny
                     + atoms.vel[i][2] as f64 * nz;
@@ -945,7 +952,7 @@ pub fn wall_contact_force(
                 let mat_i = atoms.atom_type[i] as usize;
                 let [nx, ny, nz] = contact.normal;
                 let delta = contact.delta;
-                let m_r = atoms.mass[i] as f64;
+                let m_r = damping_mass(&atoms, bodies.as_deref(), i);
 
                 let v_rel = [
                     atoms.vel[i][0] as f64 - contact.wall_velocity[0],

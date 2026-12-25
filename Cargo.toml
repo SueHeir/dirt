@@ -75,6 +75,14 @@ name = "clump_boundaries"
 path = "examples/clump_dimer_drop/boundaries.rs"
 
 [[test]]
+name = "clump_restitution"
+path = "examples/clump_dimer_drop/restitution.rs"
+
+[[test]]
+name = "clump_damping_mass"
+path = "examples/clump_dimer_drop/damping_mass.rs"
+
+[[test]]
 name = "measure_plane_public_output"
 path = "examples/measure_plane_throughput/public_output.rs"
 

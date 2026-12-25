@@ -93,6 +93,30 @@ for any sphere sizes and overlap. Each sub-sphere's force still includes its sha
 the weight, so per-atom fixes apply to it: freezing every sub-sphere holds the clump,
 and freezing some removes only their shares. The rest still acts at the centre of mass.
 
+## Contact damping
+
+Contact damping uses the mass of the whole body for every sphere of a clump, against other
+particles and all walls, whether or not the spheres overlap. An impact through the centre of
+mass on one sphere therefore has the restitution of a single sphere with the mass and contact
+radius of that body. Two kinds of impact lose more energy than that:
+
+- **Off centre.** The clump also turns, so the mass that resists the contact is smaller than
+  the body mass.
+- **On several spheres at once.** Each contact is damped with the whole mass. Two equal spheres
+  that land together are damped √2 times too strongly.
+
+With Hertz contact, `restitution = 0.6` and a wall, a dimer of separate spheres rebounds at
+0.717 on one sphere, as a single sphere does, at 0.676 when tilted by 45° (at the contact), and
+at 0.633 when it lands flat. LAMMPS gives the same values: `pair_style granular` and
+`fix wall/gran` also replace the mass of a particle in a rigid body by the mass of the body
+([pair_gran](https://docs.lammps.org/pair_gran.html),
+[fix wall/gran](https://docs.lammps.org/fix_wall_gran.html)).
+
+`Atom::mass` remains the share of each sphere. The body mass is in the per-atom column
+`dirt_atom::BodyMass`; custom contact forces should take their damping mass from
+`dirt_atom::damping_mass` or `dirt_atom::reduced_damping_mass`. Bond damping and the automatic
+timestep do not use the body mass.
+
 ## Example
 
 A minimal end-to-end run — drop dimer clumps into a box under gravity — is in

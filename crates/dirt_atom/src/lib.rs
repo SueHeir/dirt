@@ -60,9 +60,11 @@
 // API intent here — do not add empty doc comments just to satisfy the lint.
 #![deny(missing_docs)]
 
+pub mod body_mass;
 pub mod insert;
 pub mod radius;
 
+pub use body_mass::{damping_mass, reduced_damping_mass, BodyMass};
 pub use insert::*;
 pub use radius::*;
 

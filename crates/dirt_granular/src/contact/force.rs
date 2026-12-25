@@ -10,18 +10,20 @@ pub fn hertz_mindlin_contact_force(
             Write<DemAtom>,
             Write<ContactHistoryStore>,
             Optional<Read<BondStore>>,
+            Optional<Read<BodyMass>>,
         ),
     >,
     material_table: Res<MaterialTable>,
     mut virial: Option<ResMut<VirialStress>>,
 ) {
-    particles.with(|(mut dem, mut history, bonds)| {
+    particles.with(|(mut dem, mut history, bonds, bodies)| {
         contact_force_core_views(
             &mut atoms,
             &neighbor,
             &mut dem,
             &mut history,
             bonds.as_deref(),
+            bodies.as_deref(),
             &material_table,
             virial.as_deref_mut(),
             ForcePass::All,
@@ -46,6 +48,7 @@ pub fn overlapped_contact_force(
             Write<DemAtom>,
             Write<ContactHistoryStore>,
             Optional<Read<BondStore>>,
+            Optional<Read<BodyMass>>,
         ),
     >,
     material_table: Res<MaterialTable>,
@@ -102,12 +105,14 @@ pub fn contact_force_core(
     let mut dem = registry.expect_mut::<DemAtom>("contact_force_core test helper");
     let mut history = registry.expect_mut::<ContactHistoryStore>("contact_force_core test helper");
     let bonds = registry.get::<BondStore>();
+    let bodies = registry.get::<BodyMass>();
     contact_force_core_views(
         atoms,
         neighbor,
         &mut dem,
         &mut history,
         bonds.as_deref(),
+        bodies.as_deref(),
         material_table,
         virial,
         pass,
@@ -126,19 +131,21 @@ fn contact_force_core_particles(
             Write<DemAtom>,
             Write<ContactHistoryStore>,
             Optional<Read<BondStore>>,
+            Optional<Read<BodyMass>>,
         ),
     >,
     material_table: &MaterialTable,
     virial: Option<&mut VirialStress>,
     pass: ForcePass,
 ) {
-    particles.with(|(mut dem, mut history, bonds)| {
+    particles.with(|(mut dem, mut history, bonds, bodies)| {
         contact_force_core_views(
             atoms,
             neighbor,
             &mut dem,
             &mut history,
             bonds.as_deref(),
+            bodies.as_deref(),
             material_table,
             virial,
             pass,
@@ -154,6 +161,7 @@ pub fn contact_force_core_views(
     dem: &mut DemAtom,
     history: &mut ContactHistoryStore,
     bond_store: Option<&BondStore>,
+    bodies: Option<&BodyMass>,
     material_table: &MaterialTable,
     mut virial: Option<&mut VirialStress>,
     pass: ForcePass,
@@ -307,18 +315,7 @@ pub fn contact_force_core_views(
         let g_eff = material_table.g_eff_ij[mat_i][mat_j];
 
         // Reduced mass: m_r = 1 / (1/m1 + 1/m2)
-        // For clump sub-spheres inv_mass is 0 (body-integrated); use real mass.
-        let inv_m_i = if atoms.inv_mass[i] as f64 > 0.0 {
-            atoms.inv_mass[i] as f64
-        } else {
-            1.0 / atoms.mass[i] as f64
-        };
-        let inv_m_j = if atoms.inv_mass[j] as f64 > 0.0 {
-            atoms.inv_mass[j] as f64
-        } else {
-            1.0 / atoms.mass[j] as f64
-        };
-        let m_r = 1.0 / (inv_m_i + inv_m_j);
+        let m_r = reduced_damping_mass(atoms, bodies, i, j);
 
         let beta = material_table.beta_ij[mat_i][mat_j];
         let mu = material_table.friction_ij[mat_i][mat_j];
@@ -332,8 +329,7 @@ pub fn contact_force_core_views(
         // Full JKR (`jkr_full`) handles its own hysteretic neck + finite contact
         // radius `a(delta)` below, so it does not use the simplified constant-force
         // gap branch.
-        let jkr_adhesion_only =
-            surface_energy > 0.0 && !use_dmt && !use_jkr_full && delta <= 0.0;
+        let jkr_adhesion_only = surface_energy > 0.0 && !use_dmt && !use_jkr_full && delta <= 0.0;
         let f_liquid_bridge = if liquid_range > 0.0 {
             willett2000_liquid_bridge_force(
                 separation,
@@ -666,16 +662,8 @@ pub fn contact_force_core_views(
                 // Ai et al. (2011) Type-C elastic-plastic spring-dashpot (EPSD) model.
                 let k_roll_override = material_table.rolling_stiffness_ij[mat_i][mat_j];
                 let eta_r = material_table.rolling_damping_ij[mat_i][mat_j];
-                let inv_ir_i = if dem.inv_inertia[i] > 0.0 {
-                    1.0 / (1.4 * (atoms.mass[i] as f64) * r1 * r1)
-                } else {
-                    0.0
-                };
-                let inv_ir_j = if dem.inv_inertia[j] > 0.0 {
-                    1.0 / (1.4 * (atoms.mass[j] as f64) * r2 * r2)
-                } else {
-                    0.0
-                };
+                let inv_ir_i = inverse_rolling_inertia(atoms, dem, bodies, i);
+                let inv_ir_j = inverse_rolling_inertia(atoms, dem, bodies, j);
                 let i_r = if inv_ir_i + inv_ir_j > 0.0 {
                     1.0 / (inv_ir_i + inv_ir_j)
                 } else {
@@ -944,12 +932,13 @@ pub fn hooke_contact_force(
             Write<DemAtom>,
             Write<ContactHistoryStore>,
             Optional<Read<BondStore>>,
+            Optional<Read<BodyMass>>,
         ),
     >,
     material_table: Res<MaterialTable>,
     mut virial: Option<ResMut<VirialStress>>,
 ) {
-    particles.with(|(mut dem, mut history, bond_store)| {
+    particles.with(|(mut dem, mut history, bond_store, bodies)| {
         let newton = neighbor.newton;
         let dt = atoms.dt;
 
@@ -1021,18 +1010,7 @@ pub fn hooke_contact_force(
             let mat_i = atoms.atom_type[i] as usize;
             let mat_j = atoms.atom_type[j] as usize;
             let r_eff = (r1 * r2) / sum_r;
-            // For clump sub-spheres inv_mass is 0 (body-integrated); use real mass.
-            let inv_m_i = if atoms.inv_mass[i] as f64 > 0.0 {
-                atoms.inv_mass[i] as f64
-            } else {
-                1.0 / atoms.mass[i] as f64
-            };
-            let inv_m_j = if atoms.inv_mass[j] as f64 > 0.0 {
-                atoms.inv_mass[j] as f64
-            } else {
-                1.0 / atoms.mass[j] as f64
-            };
-            let m_r = 1.0 / (inv_m_i + inv_m_j);
+            let m_r = reduced_damping_mass(&atoms, bodies.as_deref(), i, j);
             let beta = material_table.beta_ij[mat_i][mat_j];
             let mu = material_table.friction_ij[mat_i][mat_j];
             let mu_r = material_table.rolling_friction_ij[mat_i][mat_j];
@@ -1246,16 +1224,8 @@ pub fn hooke_contact_force(
                 if rolling_model == "type_c" {
                     let k_roll_override = material_table.rolling_stiffness_ij[mat_i][mat_j];
                     let eta_r = material_table.rolling_damping_ij[mat_i][mat_j];
-                    let inv_ir_i = if dem.inv_inertia[i] > 0.0 {
-                        1.0 / (1.4 * (atoms.mass[i] as f64) * r1 * r1)
-                    } else {
-                        0.0
-                    };
-                    let inv_ir_j = if dem.inv_inertia[j] > 0.0 {
-                        1.0 / (1.4 * (atoms.mass[j] as f64) * r2 * r2)
-                    } else {
-                        0.0
-                    };
+                    let inv_ir_i = inverse_rolling_inertia(&atoms, &dem, bodies.as_deref(), i);
+                    let inv_ir_j = inverse_rolling_inertia(&atoms, &dem, bodies.as_deref(), j);
                     let i_r = if inv_ir_i + inv_ir_j > 0.0 {
                         1.0 / (inv_ir_i + inv_ir_j)
                     } else {

@@ -126,6 +126,27 @@
 //! clump, and freezing some removes only their shares. The rest still acts at the
 //! centre of mass. [`dirt_atom::CentralForce`] records those shares.
 //!
+//! # Contact damping
+//!
+//! Contact damping uses the mass of the whole body for every sphere of a clump, against other
+//! particles and all walls, whether or not the spheres overlap. An impact through the centre of
+//! mass on one sphere therefore has the restitution of a single sphere with the mass and contact
+//! radius of that body. Two kinds of impact lose more energy than that:
+//!
+//! - **Off centre.** The clump also turns, so the mass that resists the contact is smaller than
+//!   the body mass.
+//! - **On several spheres at once.** Each contact is damped with the whole mass. Two equal spheres
+//!   that land together are damped √2 times too strongly.
+//!
+//! With Hertz contact, `restitution = 0.6` and a wall, a dimer of separate spheres rebounds at
+//! 0.717 on one sphere, as a single sphere does, at 0.676 when tilted by 45° (at the contact), and
+//! at 0.633 when it lands flat. LAMMPS gives the same values: `pair_style granular` and
+//! `fix wall/gran` also replace the mass of a particle in a rigid body by the mass of the body
+//! ([pair_gran](https://docs.lammps.org/pair_gran.html),
+//! [fix wall/gran](https://docs.lammps.org/fix_wall_gran.html)).
+//!
+//! [`BodyMass`] holds the body mass of each atom; `Atom::mass` remains the share of each sphere.
+//!
 //! # Configuration
 //!
 //! Clump definitions and insertion live under the `[clump]` TOML section
@@ -174,7 +195,7 @@ use soil_print::{check_stage_end_save, read_restart, write_restart, RestartConfi
 #[cfg(feature = "mpi_backend")]
 use soil_core::CommTopology;
 
-use dirt_atom::{CentralForce, DemAtom};
+use dirt_atom::{BodyMass, CentralForce, DemAtom};
 use dirt_schedule::{
     CLUMP_EXCHANGE, CLUMP_FINAL_INTEGRATION, CLUMP_FORCE_AGGREGATION, CLUMP_GHOST_CUTOFF,
     CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_LOST_ATOM_CHECK, CLUMP_PBC,
@@ -355,6 +376,7 @@ impl Plugin for ClumpPlugin {
 
     fn build(&self, app: &mut App) {
         register_atom_data!(app, ClumpAtom::new());
+        register_atom_data!(app, BodyMass::default());
 
         let mut registry = ClumpRegistry::new();
         let clump_config = Config::load::<ClumpTopConfig>(app, "clump");
@@ -385,6 +407,9 @@ impl Plugin for ClumpPlugin {
             extend_ghost_cutoff_for_clumps.label(CLUMP_GHOST_CUTOFF),
             ScheduleSetupSet::Setup,
         );
+
+        // A checkpoint is loaded during setup and does not hold the body masses.
+        app.add_update_system(restore_body_mass, ParticleSimScheduleSet::Setup);
 
         // Before any exchange, snap sub-sphere positions to body COM so they
         // wrap, leave the box and migrate together with their body.
@@ -680,6 +705,17 @@ fn extend_ghost_cutoff_for_clumps(
                 extension, max_r_bound, domain.ghost_cutoff
             );
         }
+    }
+}
+
+/// Fills [`BodyMass`] before the first step, for atoms that came from a checkpoint.
+fn restore_body_mass(
+    atoms: Res<Atom>,
+    particles: ParticlesWith<'_, (Read<DemAtom>, Write<BodyMass>)>,
+    mut done: Local<bool>,
+) {
+    if !std::mem::replace(&mut *done, true) {
+        particles.with(|(dem, mut bodies)| bodies.sum_shares(&atoms, &dem));
     }
 }
 
@@ -1730,6 +1766,10 @@ fn try_insert_clump_with_cutoff_padding(
         let _ = si; // suppress unused warning
     }
 
+    let spheres = atoms.len() - def.spheres.len()..atoms.len();
+    let mass = atoms.mass[spheres.clone()].iter().map(|&m| m as f64).sum();
+    registry.expect_mut::<BodyMass>("insert_clump").mass[spheres].fill(mass);
+
     body_store.bodies.push(body);
     body_store.generate_map();
     Ok(def.spheres.len())
@@ -1809,6 +1849,9 @@ mod tests {
         registry.register_for_atoms(DemAtom::new(), &atoms).unwrap();
         registry
             .register_for_atoms(ClumpAtom::new(), &atoms)
+            .unwrap();
+        registry
+            .register_for_atoms(BodyMass::default(), &atoms)
             .unwrap();
         (atoms, registry, MultisphereBodyStore::new())
     }
@@ -2002,6 +2045,9 @@ material = "glass"
         registry.register_for_atoms(DemAtom::new(), &atoms).unwrap();
         registry
             .register_for_atoms(ClumpAtom::new(), &atoms)
+            .unwrap();
+        registry
+            .register_for_atoms(BodyMass::default(), &atoms)
             .unwrap();
 
         let mut domain = Domain::new();

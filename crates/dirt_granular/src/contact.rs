@@ -8,7 +8,7 @@
 use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
 
-use dirt_atom::{self, DemAtom, MaterialTable};
+use dirt_atom::{self, reduced_damping_mass, BodyMass, DemAtom, MaterialTable};
 use dirt_schedule::CONTACT_FORCE;
 use soil_core::Neighbor;
 use soil_core::{forward_comm_overlap, CommBuffers, CommResource, CommTopology};
@@ -30,7 +30,9 @@ mod shared;
 
 use mdr::mdr_normal_force;
 use normal::{mdr_nonadhesive_force, mdr_round_up_negative_epsilon};
-use shared::{is_mindlin_force_history, is_mindlin_rescale, zero_contact_history};
+use shared::{
+    inverse_rolling_inertia, is_mindlin_force_history, is_mindlin_rescale, zero_contact_history,
+};
 
 pub use adhesion::{
     jkr_contact_radius, jkr_normal_force, jkr_pulloff_force, jkr_snapoff_overlap,
