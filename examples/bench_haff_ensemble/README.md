@@ -45,10 +45,20 @@ the first seed when a compatible LAMMPS binary is available.
 
 *Cooling curves and Haff-fit residuals for the three Haff examples. The optional
 LAMMPS curve is shown where the local LAMMPS binary can run the matched case.
-Latest committed run: PASS, 39/39; the LAMMPS curve covers the spheres only.*
+Latest committed run: FAIL, 38/39; the clumps cool too fast for the kinetic `tc` gate. The
+LAMMPS curve covers the spheres only.*
 
-The median fitted `tc` is 0.54 (spheres), 0.54 (clumps) and 1.52 (rods) times the
-estimate. The lowest single seed is 0.51, close to the lower limit of 0.5.
+| Case | Median `tc` / estimate | Seeds | Gate `[0.5, 2.0]` | Median with the old clump damping |
+|---|---|---|---|---|
+| Spheres | 0.54 | 0.57, 0.51 | PASS | 0.54 |
+| Clumps | **0.40** | 0.41, 0.40 | **FAIL** | 0.54 (PASS) |
+| Rods | 1.26 | 1.30, 1.21 | PASS | 1.52 |
+
+Contact damping now uses the mass of the whole clump instead of the share of one sphere
+([contact damping](../../crates/dirt_clump/README.md#contact-damping)). Each collision of a
+clump therefore loses more energy, and most of all when several spheres touch at once. The
+estimate knows neither effect: it treats a clump as a sphere with its bounding diameter and
+the configured restitution.
 
 ## References
 

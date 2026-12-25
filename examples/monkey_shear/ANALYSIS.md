@@ -12,6 +12,9 @@ shapes at a **common equivalent-volume diameter** `D_eq = 0.1 m`:
 Grid: `type ∈ {sphere, rigid, bpm} × Φ ∈ {0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.55}`,
 shear rate `γ̇ = 1.0 s⁻¹`, protocol *settle → compress → shear (target strain γ ≈ 2)*.
 
+> **The `rigid` results are older than the current clump damping.** They used the mass of one
+> sphere for contact damping instead of the mass of the whole clump, and were not run again.
+
 > **Snapshot: 2026-07-04 20:47 UTC — the campaign is still running.** Four `rigid`
 > cells and three `bpm/high-Φ` cells were mid-flight or had aborted at snapshot time.
 > Every number below is honestly tagged **COMPLETE / PARTIAL / NO-SHEAR** and the

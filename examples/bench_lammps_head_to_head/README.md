@@ -22,9 +22,9 @@ All three canonical cases **PASS** every declared gate:
 | | Settled gravitational PE | `1.1399e-2 J` | `1.1385e-2 J` | `0.128%` | `≤ 2.0%` | **PASS** |
 | | Bulk packing fraction `φ` | `0.5709` | `0.5716` | `0.128%` | `≤ 2.0%` | **PASS** |
 | | Full-trajectory `⟨z(t)⟩` RMSE | — | — | `0.045%` | `≤ 2.0%` | **PASS** |
-| **2. Rotating drum** | Steady-state COM lift angle `θ̄` (`t ≥ 1.2 s`, avalanching plateau `~29°–46°`) | `37.771°` (`±5.87°`) | `37.983°` (`±5.73°`) | `0.213°` | `≤ 3.0°` | **PASS** |
-| | Steady-window drift `|dθ/dt|` (`t ≥ 1.2 s`, vs `Ω = 171.9°/s`) | `+2.21°/s` | `+1.87°/s` | — | `≤ 5.0°/s` | **PASS** |
-| | Steady-state COM radius `r̄_COM` | `39.388 mm` | `39.280 mm` | `0.217% R_drum` | `≤ 5.0%` | **PASS** |
+| **2. Rotating drum** | Steady-state COM lift angle `θ̄` (`t ≥ 1.2 s`, avalanching plateau `~29°–46°`) | `37.599°` (`±5.18°`) | `37.983°` (`±5.73°`) | `0.385°` | `≤ 3.0°` | **PASS** |
+| | Steady-window drift `|dθ/dt|` (`t ≥ 1.2 s`, vs `Ω = 171.9°/s`) | `+1.80°/s` | `+1.87°/s` | — | `≤ 5.0°/s` | **PASS** |
+| | Steady-state COM radius `r̄_COM` | `39.388 mm` | `39.280 mm` | `0.216% R_drum` | `≤ 5.0%` | **PASS** |
 | **3. BPM tension** | Elastic slope `dF_x/dε` (theory `72,000 N`) | `71868.986878 N` | `71868.986859 N` | `2.73e-10` | `≤ 0.5%` | **PASS** |
 | | Peak tensile force `F_peak` | `720.556326 N` | `720.556326 N` | `0.000%` | `≤ 1.0%` | **PASS** |
 | | Failure strain `ε_peak` | `0.0100` | `0.0100` | `0.000%` | `≤ 1.0%` | **PASS** |
@@ -32,6 +32,13 @@ All three canonical cases **PASS** every declared gate:
 
 Before the December 2026 fixes the settled heights differed by `0.022%` and the lift angles
 by `0.315°`. Case 3 is unchanged.
+
+Case 2 now damps each contact with the mass of the whole dimer, as LAMMPS does. Over the first
+`0.05 s` the RMS difference in translational kinetic energy fell from `0.73%` to `0.045%` of its
+largest value. The difference in the steady lift angle was `0.213°` before and is now `0.385°`, but one
+run cannot resolve that change: over eight starting states (seeds 42 to 49) the angle of a
+single run varies by `0.17°`. The means are `37.83°` for DIRT and `37.86°` for LAMMPS, a
+difference of `0.02° ± 0.08°`; with the old damping it was `0.12° ± 0.11°`.
 
 ![Case 1: Hertzian Granular Pour/Packing](plots/case1_granular_pour.png)
 ![Case 2: Rotating Drum Rigid Clumps](plots/case2_rotating_drum.png)
@@ -53,6 +60,8 @@ by `0.315°`. Case 3 is unchanged.
 | | 2 | `5.44` † | `39.75` | `0.14×` † | `1.54×` † | `1.82×` |
 | | 4 | `8.45` † | `69.16` | `0.12×` † | `2.39×` † | `3.16×` |
 | | 8 | `8.27` † | `110.69` | `0.07×` † | `2.34×` † | `5.06×` |
+
+The drum was timed before contacts were damped with the mass of the whole dimer.
 
 LAMMPS itself ran up to `2.2×` faster than in the previous table, so the changes reflect the
 state of the machine as well as the code.

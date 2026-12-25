@@ -23,3 +23,8 @@ python3 examples/bench_rod_shear_aspect_ratio/sweep.py
 *DIRT glued-sphere rod shear compared with Guo et al. (2012) trends. Latest run:
 PASS for decreasing dilute Bagnold-normalized pressure and shear stress with
 aspect ratio for elongated rods.*
+
+**This run does not test contacts.** No two rods collide in it: the output is byte-identical
+with `restitution = 0.1` instead of `0.9`, and with `youngs_mod = 1.0e5` instead of `8.7e7`.
+The stresses are only those of the moving rods, so the PASS is no evidence for the collisional
+trends of Guo et al.

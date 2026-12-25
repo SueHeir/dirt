@@ -38,6 +38,11 @@ isn't reached.
 > - `hopper_quiescence`: the long timing table. Its configuration stops on the overlap
 >   guard, before and after the fixes.
 > - `perf_mpi_scaling` and the `monkey_shear` campaign.
+>
+> Clump contacts are now damped with the mass of the whole body
+> ([contact damping](../crates/dirt_clump/README.md#contact-damping)). The clump benchmarks
+> were run again with it, except the rigid cases of `monkey_shear` and the drum throughput of
+> `bench_lammps_head_to_head`.
 
 **Evidence tiers** (decreasing strength): *Analytical* — a closed-form reference;
 *Cross-code* — agreement with LAMMPS, which tests implementation consistency under a
@@ -756,7 +761,9 @@ their start-up energy injection, re-zeroing after the transient, and calibrated
 LAMMPS initialization obscure whether DIRT's multisphere dynamics are correct.
 They should return only after the rotational-energy injection is understood. The
 repeated seeded-ensemble dashboard is also omitted here; it remains a regression
-artifact rather than primary scientific evidence.
+artifact rather than primary scientific evidence. Its latest run **fails** for clumps: they cool
+in `0.40` of the kinetic estimate, below the limit of `0.5` (`0.54` before contacts were damped
+with the mass of the whole clump).
 
 ---
 
@@ -1142,12 +1149,13 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 | hopper_beverloo | Beverloo (empirical) + Choi/Kudrolli/Bazant quasi-2D experiment | empirical correlation / published slot exponent | PASS; exponent 1.57 vs 1.5 and published 1.48; prefactor untested |
 | plate_sinkage | Bekker form only | empirical / qualitative | DIAGNOSTIC; shallow trend plausible, deep-sinkage departure unresolved; no soil-specific parameter claim |
 | mankoc_silo | Mankoc et al. (2007) Granular Matter 9(6):407-414 (`arXiv:0707.4550`) 2D flat-bottom silo | empirical / paper benchmark | PASS (7/7 gates) across `R = 1.5..100`; `n = 1.5487` (`R² = 0.999980`), `C'_* = 1.2892` vs `1.0904` (18.23%), `b = 0.397`, Mankoc log-RMS `0.0677 < 0.1426` asymp. Beverloo `k=1`; jamming onset between `R = 3` and `4`, not gated; `R = 1.5, 2.0` jam-dominated (`N < 15`) |
-| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.128%`, rotating drum clumps steady avalanching `Δθ = 0.213°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput: granular `0.59–0.68×` (5.39× at 8r), rigid drum `0.98×` (1r) to `0.88×` (8r), BPM `0.16×` (1r), WITHHELD on 2–8 ranks (bonds across ranks were missing) (`tag_to_index` HashMap per-step bottleneck) |
+| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.128%`, rotating drum clumps steady avalanching `Δθ = 0.385°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput: granular `0.59–0.68×` (5.39× at 8r), rigid drum `0.98×` (1r) to `0.88×` (8r), BPM `0.16×` (1r), WITHHELD on 2–8 ranks (bonds across ranks were missing) (`tag_to_index` HashMap per-step bottleneck) |
 
 ## What is not validated
 
 - **Multisphere dynamics.** Clump and rod cooling show a start-up energy injection;
-  clump/rod Haff and rod-shear claims are withheld pending an energy audit.
+  clump/rod Haff and rod-shear claims are withheld pending an energy audit. The rod-shear
+  run also contains no collisions, so its PASS does not test contacts.
 - **Bond cantilever equilibrium.** The recorded 10 ms run is still oscillating and its
   gate reads a single sample, so it is not accepted. Its earlier agreement (0.61%) came
   from a run that held the wrong bead; the same sample is now 65% off. A 400 ms run
@@ -1202,10 +1210,10 @@ on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
    / `250,000` steps through initial lift-up to `~47°` at `t ≈ 0.39 s` and six
    periodic slumping/avalanching cycles between `~29°` and `~46°`). **PASS**:
    over the post-avalanche steady window (`t ∈ [1.2, 2.5] s`), both codes
-   satisfy the plateau gate (`|dθ/dt| = 2.21°/s` DIRT, `1.87°/s` LAMMPS vs
+   satisfy the plateau gate (`|dθ/dt| = 1.80°/s` DIRT, `1.87°/s` LAMMPS vs
    gate `≤ 5.0°/s`, `< 1.3%` of `Ω = 171.9°/s`), steady-state bed COM lift
-   angle agrees to **0.213°** (`37.771°` vs `37.983°`, gate `≤ 3.0°`), and COM
-   radial offset agrees to **0.217% of `R_drum`** (`39.388 mm` vs `39.280 mm`,
+   angle agrees to **0.385°** (`37.599°` vs `37.983°`, gate `≤ 3.0°`), and COM
+   radial offset agrees to **0.216% of `R_drum`** (`39.388 mm` vs `39.280 mm`,
    gate `≤ 5%`). Scaling (8,000 atoms / 4,000 dimers × 3,000 steps,
    1D axial decomposition): DIRT `9.26 → 51.49 M atom-steps/s` (`5.56×` at 8
    ranks; `0.96–0.98×` of LAMMPS on 1–2 ranks, `0.88–0.89×` on 4–8 ranks).
