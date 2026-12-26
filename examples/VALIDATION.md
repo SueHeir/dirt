@@ -30,14 +30,14 @@ isn't reached.
 >   sensitivity cases.
 > - `bench_granular_conductivity`: the full profile run behind its plots. Only the short
 >   smoke gate was run.
+> - `bench_lammps_head_to_head`: the BPM throughput on 2, 4 and 8 ranks, which needs an idle
+>   machine.
 > - `bench_potyondy_cundall_bpm` and `bond_cantilever`: the default runs were repeated and
 >   still fail; the static solutions and the 400 ms cantilever run were not.
 > - `bench_hopper_beverloo`: the optional LAMMPS overlay, which its plots do not show.
 > - `hopper_quiescence`: the long timing table. Its configuration stops on the overlap
 >   guard, before and after the fixes.
 > - `perf_mpi_scaling` and the `monkey_shear` campaign.
-> - `bench_lammps_head_to_head`: the BPM throughput on 2, 4 and 8 ranks, which needs an idle
->   machine.
 
 **Evidence tiers** (decreasing strength): *Analytical* — a closed-form reference;
 *Cross-code* — agreement with LAMMPS, which tests implementation consistency under a

@@ -72,6 +72,10 @@ on 1, 2, 4 and 8 ranks was `1.24`, `2.08`, `4.47` and `4.34` M atom-steps/s befo
 `1.12`, `2.44`, `3.14` and `4.51` after it, with up to a factor of two between repeated runs.
 The parity results use one rank and are byte-identical with the fix.
 
+Case 3 parity is also independent of the rank count now: its trace is byte-identical on 1, 2, 4
+and 8 ranks, with 432 broken bonds. Before the breakage fix, 4 and 8 ranks counted 414, because
+bonds that broke across a rank boundary were removed by one rank only.
+
 ![MPI Strong Scaling](plots/mpi_strong_scaling.png)
 
 *The case 3 panels show the withdrawn runs.*

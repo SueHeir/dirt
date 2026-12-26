@@ -97,6 +97,13 @@ The [`bond_creation`](bond_mpi_drift/bond_creation.rs) test compares the bonds a
 of a bonded bar on 1, 2 and 4 ranks, for `auto_bond` and for a bond file, and checks that a
 pair that touches and is listed gets one bond.
 
+### Bond breakage across ranks
+
+The [`bond_breakage`](bond_mpi_drift/bond_breakage.rs) test compares the bonds, contacts,
+forces and energy of every step on 1, 2 and 4 ranks. It breaks bars by stretch, shear, bending
+and torsion, fragments a cluster whose pieces collide again, removes bonds by hand, lets bonded
+particles leave the box, and resumes a fragmenting cluster from a checkpoint.
+
 ### Clump inertia sampler
 
 [`bench_clump_inertia_sampler`](bench_clump_inertia_sampler/README.md) verifies
