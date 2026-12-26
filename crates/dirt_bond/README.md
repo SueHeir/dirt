@@ -15,7 +15,8 @@ criterion and yield under configurable plasticity models.
 
 Bonds are created at setup either by **auto-bonding** initially touching
 pairs or by **loading a LAMMPS `Bonds` section**. Both bond pairs whose particles are
-on different ranks, so the bonds do not depend on the rank layout. Periodic minimum-image
+on different ranks, so the bonds do not depend on the rank layout. With both options, a pair
+that touches and is also listed gets one bond, with the listed type. Periodic minimum-image
 distances are used so closed-loop / wrapping bonds get the correct rest
 length. Across MPI ranks, `ghost_cutoff` is automatically extended to keep
 bonded partners (and their 1-3 shared neighbours) visible as ghosts.

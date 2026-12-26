@@ -976,6 +976,7 @@ impl Plugin for DemBondPlugin {
         app.add_setup_system(
             load_bonds_from_file
                 .label(LOAD_BONDS)
+                .after(AUTO_BOND)
                 .run_if(bond_creation_allowed)
                 .run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
@@ -1095,6 +1096,16 @@ fn refuse_bond_creation(saved: Option<BondRequest>, bonds: f64) -> Option<String
 
 fn bond_creation_allowed(creation: Res<BondCreation>) -> bool {
     creation.allowed
+}
+
+/// Adds a bond unless the pair has one, whose type then changes; returns whether it was added.
+fn add_bond(bonds: &mut Vec<BondEntry>, new: BondEntry) -> bool {
+    if let Some(bond) = bonds.iter_mut().find(|b| b.partner_tag == new.partner_tag) {
+        bond.bond_type = new.bond_type;
+        return false;
+    }
+    bonds.push(new);
+    true
 }
 
 /// One particle as every rank sees it during bond creation.
@@ -1250,7 +1261,8 @@ pub fn auto_bond_touching(
 
 /// Loads the bonds listed in a LAMMPS data file, whichever ranks hold their particles.
 ///
-/// The rest length is the distance to the nearest image on periodic axes.
+/// The rest length is the distance to the nearest image on periodic axes. A pair that
+/// `auto_bond` or an earlier line has bonded keeps one bond, with the type of the last line.
 pub fn load_bonds_from_file(
     atoms: Res<Atom>,
     particles: ParticlesWith<'_, (Read<DemAtom>, Write<BondStore>)>,
@@ -1297,7 +1309,8 @@ pub fn load_bonds_from_file(
 
         let beads = gather_beads(&comm, &atoms, &dem);
         let positions: HashMap<u32, [f64; 3]> = beads.iter().map(|b| (b.tag, b.pos)).collect();
-        let mut bond_count = 0u64;
+        let mut listed = 0u64;
+        let mut entries = 0u64;
 
         for RawBond {
             bond_type,
@@ -1311,21 +1324,25 @@ pub fn load_bonds_from_file(
             let r0 = nearest_distance(&domain, pos1, pos2);
             for (tag, partner_tag) in [(tag1, tag2), (tag2, tag1)] {
                 if let Some(&i) = tag_to_local.get(&tag) {
-                    bond_store.bonds[i].push(BondEntry {
+                    let bond = BondEntry {
                         partner_tag,
                         bond_type,
                         r0,
-                    });
+                    };
+                    entries += u64::from(add_bond(&mut bond_store.bonds[i], bond));
                 }
             }
-            bond_count += 1;
+            listed += 1;
         }
 
+        // Each bond is stored with both of its atoms.
+        let bonds = comm.all_reduce_sum_f64(entries as f64) / 2.0;
         if comm.rank() == 0 {
-            println!(
-                "DemBond: loaded {} bonds from LAMMPS data file '{}'",
-                bond_count, file_path
-            );
+            println!("DemBond: loaded {bonds} bonds from LAMMPS data file '{file_path}'");
+            let repeated = listed as f64 - bonds;
+            if repeated > 0.0 {
+                println!("DemBond: {repeated} listed pairs already had a bond and keep one");
+            }
         }
     });
 }

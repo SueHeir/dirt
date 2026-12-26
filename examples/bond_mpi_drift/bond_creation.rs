@@ -1,4 +1,4 @@
-//! The bonds created at setup must not depend on the rank layout.
+//! The bonds created at setup must not depend on the rank layout, and each pair has one bond.
 //!
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
@@ -237,4 +237,19 @@ fn touching_beads_on_two_ranks_are_bonded() {
 #[test]
 fn listed_beads_on_two_ranks_are_bonded() {
     assert_the_rank_layout_does_not_matter("file", Case::file, 32);
+}
+
+#[test]
+fn a_pair_that_touches_and_is_listed_gets_one_bond() {
+    let case = Case::new("both");
+    let auto = case.run(AUTO, [1, 1, 1]);
+    let both = case.run(&format!("{AUTO}\n{}", case.file()), [1, 1, 1]);
+    assert_eq!(both.bonds.len(), 2 * TOUCHING);
+    let error = velocity_difference(&both, &auto);
+    assert!(
+        error == 0.0,
+        "the extra list changes the motion by {error:e}"
+    );
+    let listed = both.bonds.keys().filter(|(_, _, kind)| *kind == 3);
+    assert_eq!(listed.count(), 2 * 32, "a listed bond keeps its type");
 }
