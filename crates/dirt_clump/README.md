@@ -74,6 +74,12 @@ for any sphere sizes and overlap. Each sub-sphere's force still includes its sha
 the weight, so per-atom fixes apply to it: freezing every sub-sphere holds the clump,
 and freezing some removes only their shares. The rest still acts at the centre of mass.
 
+## Leaving the box
+
+Like a sphere, a clump leaves through a non-periodic face when its centre does. The body
+and all its sub-spheres are then removed together, at the next rebuild of the neighbor
+list. Sub-spheres may lie outside the box while the centre of mass is inside.
+
 ## Restart
 
 A checkpoint holds the full state of every body, so a resumed run continues the

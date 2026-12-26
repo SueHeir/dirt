@@ -19,6 +19,8 @@ struct Case {
     grid: [usize; 3],
     steps: usize,
     neighbor: &'static str,
+    /// Boundary type on every axis.
+    boundary: &'static str,
     inserts: String,
     push: Option<[f64; 2]>,
 }
@@ -40,9 +42,9 @@ y_low = 0.0
 y_high = {BOX}
 z_low = 0.0
 z_high = {BOX}
-boundary_x = "periodic"
-boundary_y = "periodic"
-boundary_z = "periodic"
+boundary_x = "{boundary}"
+boundary_y = "{boundary}"
+boundary_z = "{boundary}"
 
 [neighbor]
 skin_fraction = 1.2
@@ -70,6 +72,7 @@ steps = {steps}
 thermo = {steps}
 "#,
             neighbor = self.neighbor,
+            boundary = self.boundary,
             inserts = self.inserts,
             steps = self.steps,
         )
@@ -100,6 +103,8 @@ thermo = {steps}
             "{text}\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(!errors.contains("WARNING: Body"), "lost spheres: {errors}");
         let mut bodies = BTreeMap::new();
         for (_, row) in text.lines().filter_map(|line| line.split_once("BODY ")) {
             let mut row = row.split(' ');
@@ -197,6 +202,7 @@ region = {{ type = "block", min = {low:?}, max = {high:?} }}
         grid: [ranks, 1, 1],
         steps: 600,
         neighbor: "",
+        boundary: "periodic",
         inserts: inserts.collect(),
         push: Some([drift + 0.2, drift - 0.2]),
     };
@@ -241,6 +247,7 @@ fn gas(grid: [usize; 3], seed: u64) -> BTreeMap<u32, State> {
         grid,
         steps: 4000,
         neighbor: "sort_every = 100",
+        boundary: "periodic",
         inserts: format!(
             r#"
 [[clump.insert]]
@@ -292,6 +299,7 @@ random_orientation = true
         grid,
         steps: 1,
         neighbor: "",
+        boundary: "periodic",
         inserts: format!(
             r#"
 {block}seed = {seed}
@@ -319,6 +327,62 @@ fn inserted_clumps_do_not_depend_on_the_rank_layout() {
         assert_eq!(expected.len(), 6);
         for grid in [[4, 1, 1], [1, 3, 2]] {
             assert_eq!(start(grid, seed), expected, "seed {seed} on {grid:?}");
+        }
+    }
+}
+
+/// Eighty dimers that fly apart in a box with fixed faces, through which many of them leave.
+fn escape(grid: [usize; 3], seed: u64) -> BTreeMap<u32, State> {
+    let case = Case {
+        grid,
+        steps: 4000,
+        neighbor: "",
+        boundary: "fixed",
+        inserts: format!(
+            r#"
+[[clump.insert]]
+definition = "dimer"
+count = 80
+density = 2500.0
+material = "glass"
+velocity = 1.0
+random_orientation = true
+seed = {seed}
+"#
+        ),
+        push: None,
+    };
+    case.run()
+}
+
+#[test]
+fn a_clump_leaves_a_fixed_box_as_a_whole_on_any_rank_layout() {
+    let grids: &[[usize; 3]] = if cfg!(feature = "mpi_backend") {
+        &[[2, 1, 1], [4, 1, 1], [2, 2, 1]]
+    } else {
+        &[]
+    };
+    for seed in [1, 2, 3] {
+        let expected = escape([1, 1, 1], seed);
+        assert!((5..60).contains(&expected.len()), "{}", expected.len());
+        for (id, body) in &expected {
+            let inside = body[2..5].iter().all(|x| (-0.001..BOX + 0.001).contains(x));
+            assert!(
+                inside,
+                "body {id} is still tracked outside the box: {body:?}"
+            );
+        }
+        for &grid in grids {
+            let bodies = escape(grid, seed);
+            let ids = |bodies: &BTreeMap<u32, State>| bodies.keys().copied().collect::<Vec<_>>();
+            assert_eq!(ids(&bodies), ids(&expected), "seed {seed} on {grid:?}");
+            for (id, body) in &bodies {
+                let error = motion_difference(body, &expected[id]);
+                assert!(
+                    error < tolerance(),
+                    "body {id}, seed {seed} on {grid:?}: off by {error:e}"
+                );
+            }
         }
     }
 }

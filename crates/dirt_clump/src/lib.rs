@@ -111,6 +111,12 @@
 //! Forces are collected from the sub-spheres in `PreFinalIntegration`, so a system that
 //! changes `Atom::force` of a sub-sphere acts on the clump if it runs in `PostForce` or earlier.
 //!
+//! # Leaving the box
+//!
+//! Like a sphere, a clump leaves through a non-periodic face when its centre does. The body and
+//! all its sub-spheres are then removed together, at the next rebuild of the neighbor list.
+//! Sub-spheres may lie outside the box while the centre of mass is inside.
+//!
 //! # Restart
 //!
 //! A checkpoint holds the full state of every body, so a resumed run continues the
@@ -157,8 +163,8 @@ use serde::Deserialize;
 use soil_core::{
     register_atom_data, Accum, Atom, AtomDataRegistry, CommResource, CommState, Config, Domain,
     GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
-    ParticlesWith, Read, Real, Region, RunConfig, RunState, ScheduleSetupSet, Write, EXCHANGE, PBC,
-    UPDATE_CYCLE,
+    ParticlesWith, Read, Real, Region, RunConfig, RunState, ScheduleSetupSet, Write,
+    DECIDE_REBUILD, EXCHANGE, PBC, UPDATE_CYCLE,
 };
 use soil_fixes::PinRegistry;
 use soil_print::{check_stage_end_save, read_restart, write_restart, RestartConfig};
@@ -378,15 +384,22 @@ impl Plugin for ClumpPlugin {
             ScheduleSetupSet::Setup,
         );
 
-        // Before any exchange, snap sub-sphere positions to body COM so they
-        // always migrate to the same rank as their body. Must run before
-        // exchange_bodies so all bodies are still local for the lookup.
+        // Snap sub-spheres to the body COM before atoms wrap, leave the box or migrate, so
+        // that all of them take the same way as their body.
         app.add_update_system(
             snap_subspheres_to_body_com
                 .label(CLUMP_SNAP)
-                .before(CLUMP_EXCHANGE)
-                .before(EXCHANGE),
-            ParticleSimScheduleSet::Exchange,
+                .after(DECIDE_REBUILD)
+                .before(PBC)
+                .run_if(in_state(CommState::FullRebuild)),
+            ParticleSimScheduleSet::PreExchange,
+        );
+        app.add_update_system(
+            remove_bodies_outside_box
+                .after(PBC)
+                .before(CLUMP_PBC)
+                .run_if(in_state(CommState::FullRebuild)),
+            ParticleSimScheduleSet::PreExchange,
         );
 
         // Body exchange: migrate bodies whose COM left the local subdomain, only on
@@ -662,11 +675,10 @@ fn extend_ghost_cutoff_for_clumps(
     }
 }
 
-/// Snap sub-sphere positions to their body COM before atom exchange.
+/// Snap sub-sphere positions to their body COM before atoms wrap, leave the box or migrate.
 ///
-/// This ensures sub-spheres always migrate to the same rank as their body.
-/// Without this, a sub-sphere near a subdomain boundary could exchange to a
-/// different rank than its body, causing orphaned forces.
+/// A sub-sphere on the other side of a face or subdomain boundary would otherwise be
+/// removed on its own, or migrate to a rank that does not hold its body.
 fn snap_subspheres_to_body_com(
     mut atoms: ResMut<Atom>,
     bodies: Res<MultisphereBodyStore>,
@@ -687,6 +699,24 @@ fn snap_subspheres_to_body_com(
                 atoms.pos[i] = [com[0] as Real, com[1] as Real, com[2] as Real];
             }
         }
+    });
+}
+
+/// Removes the bodies whose sub-spheres left the box through a non-periodic face.
+fn remove_bodies_outside_box(
+    atoms: Res<Atom>,
+    mut store: ResMut<MultisphereBodyStore>,
+    particles: ParticlesWith<'_, Read<ClumpAtom>>,
+    domain: Res<Domain>,
+) {
+    if store.bodies.is_empty() || (0..3).all(|d| domain.is_periodic(d)) {
+        return;
+    }
+    particles.with(|clump| {
+        let local = &clump.body_id[..atoms.nlocal() as usize];
+        let ids: HashSet<u32> = local.iter().map(|&id| id as u32).collect();
+        store.bodies.retain(|body| ids.contains(&body.id));
+        store.generate_map();
     });
 }
 
