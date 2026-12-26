@@ -224,7 +224,7 @@ pub struct ClumpInsertConfig {
     pub density: f64,
     /// Material name (must match a `[[dem.materials]]` entry).
     pub material: String,
-    /// Random velocity magnitude (m/s). Each component is uniform in [-v, +v].
+    /// Random velocity magnitude (m/s). Each component is uniform in [-v, +v]; 0 inserts at rest.
     #[serde(default)]
     pub velocity: Option<f64>,
     /// Insertion region. Defaults to domain bounds inset by effective clump radius.
@@ -546,6 +546,12 @@ fn validate_clump_config(app: &mut App) -> Result<(), AppError> {
             return Err(AppError::message(format!(
                 "Material '{}' not found in [[dem.materials]]",
                 insert.material
+            )));
+        }
+        let velocity = insert.velocity.unwrap_or(0.0);
+        if !velocity.is_finite() || velocity < 0.0 {
+            return Err(AppError::message(format!(
+                "velocity in [[clump.insert]] must be finite and non-negative, got {velocity}"
             )));
         }
         if let Some(region) = &insert.region {
@@ -1363,6 +1369,19 @@ fn clump_insert_atoms(
             })
             .fold(0.0_f64, f64::max);
 
+        if insert.region.is_none() && insert.count > 0 {
+            for d in 0..3 {
+                assert!(
+                    domain.size[d] > 2.0 * eff_radius,
+                    "the box is too small for clump '{}' on axis {d}: its size {} must exceed \
+                     twice the bounding radius {eff_radius}; set `region` in [[clump.insert]] to \
+                     place the clump anyway",
+                    insert.definition,
+                    domain.size[d],
+                );
+            }
+        }
+
         // Determine insertion region
         let region = insert.region.clone().unwrap_or_else(|| Region::Block {
             min: [
@@ -1512,7 +1531,7 @@ fn insert_clumps_with_rng<R: Rng>(
         };
 
         // Generate velocity
-        let vel = if let Some(v_mag) = insert.velocity {
+        let vel = if let Some(v_mag) = insert.velocity.filter(|&v| v > 0.0) {
             [
                 rng.random_range(-v_mag..v_mag),
                 rng.random_range(-v_mag..v_mag),
@@ -1845,10 +1864,10 @@ mod tests {
         assert!(is_body_atom(&clump, 0));
     }
 
-    #[test]
-    fn degenerate_clump_region_is_a_typed_plugin_error() {
+    /// Error of `ClumpPlugin` for an insertion with the extra `line`.
+    fn insert_error(line: &str) -> Option<String> {
         let mut app = App::new();
-        app.add_resource(Config::from_str(
+        app.add_resource(Config::from_str(&format!(
             r#"
 [[dem.materials]]
 name = "glass"
@@ -1859,26 +1878,50 @@ friction = 0.5
 
 [[clump.definitions]]
 name = "dimer"
-spheres = [{ offset = [0.0, 0.0, 0.0], radius = 0.001 }]
+spheres = [{{ offset = [0.0, 0.0, 0.0], radius = 0.001 }}]
 
 [[clump.insert]]
 definition = "dimer"
 count = 1
 density = 2500.0
 material = "glass"
-region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
-"#,
-        ));
+{line}
+"#
+        )));
         app.try_add_plugins(DemAtomPlugin)
             .expect("valid material setup must satisfy ClumpPlugin dependency");
+        let result = app.try_add_plugins(ClumpPlugin);
+        result.err().map(|error| error.to_string())
+    }
 
-        let error = match app.try_add_plugins(ClumpPlugin) {
-            Err(error) => error,
-            Ok(_) => panic!("degenerate clump insertion region must fail preflight"),
-        };
-        assert!(error
-            .to_string()
-            .contains("min[0] must be less than max[0]"));
+    #[test]
+    fn degenerate_clump_region_is_a_typed_plugin_error() {
+        let region = "region = { type = \"block\", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }";
+        let error = insert_error(region).expect("the region is empty");
+        assert!(error.contains("min[0] must be less than max[0]"), "{error}");
+    }
+
+    #[test]
+    fn invalid_clump_velocity_is_a_typed_plugin_error() {
+        for value in ["-0.1", "nan", "inf"] {
+            let error = insert_error(&format!("velocity = {value}"));
+            let error = error.unwrap_or_else(|| panic!("velocity = {value} is accepted"));
+            assert!(error.contains("finite and non-negative"), "{error}");
+        }
+        assert_eq!(insert_error("velocity = 0.0"), None);
+    }
+
+    #[test]
+    fn zero_clump_velocity_is_the_same_as_none() {
+        let at_rest = inserted_state(Some(3), None, 0.03);
+        assert_eq!(inserted_state(Some(3), Some(0.0), 0.03), at_rest);
+    }
+
+    #[test]
+    #[should_panic(expected = "the box is too small for clump 'dimer' on axis 0")]
+    fn a_box_that_leaves_no_room_for_a_clump_is_refused() {
+        // The half width equals the bounding radius, so the default region has no width.
+        inserted_state(None, None, 0.0025);
     }
 
     fn clump_state_bits(atoms: &Atom, bodies: &MultisphereBodyStore) -> Vec<u64> {
@@ -1948,6 +1991,11 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
     }
 
     fn config_insert_snapshot(seed: Option<u64>) -> Vec<u64> {
+        inserted_state(seed, Some(0.25), 0.03)
+    }
+
+    /// State after inserting six dimers in a cube of half width `half`.
+    fn inserted_state(seed: Option<u64>, velocity: Option<f64>, half: f64) -> Vec<u64> {
         let mut app = App::new();
         let atoms = Atom::new();
         let mut registry = AtomDataRegistry::new();
@@ -1957,13 +2005,13 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
             .unwrap();
 
         let mut domain = Domain::new();
-        domain.boundaries_low = [-0.03; 3];
-        domain.boundaries_high = [0.03; 3];
+        domain.boundaries_low = [-half; 3];
+        domain.boundaries_high = [half; 3];
         domain.sub_domain_low = domain.boundaries_low;
         domain.sub_domain_high = domain.boundaries_high;
-        domain.size = [0.06; 3];
+        domain.size = [2.0 * half; 3];
         domain.sub_length = domain.size;
-        domain.volume = 0.06_f64.powi(3);
+        domain.volume = (2.0 * half).powi(3);
 
         let mut clump_registry = ClumpRegistry::new();
         clump_registry.defs.push(make_dimer_def());
@@ -1973,8 +2021,8 @@ region = { type = "block", min = [1.0, 1.0, 1.0], max = [1.0, 2.0, 2.0] }
             count: 6,
             density: 2500.0,
             material: "glass".to_string(),
-            velocity: Some(0.25),
-            region: Some(Region::Block {
+            velocity,
+            region: (half > 0.02).then_some(Region::Block {
                 min: [-0.02, -0.02, -0.02],
                 max: [0.02, 0.02, 0.02],
             }),

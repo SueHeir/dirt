@@ -138,7 +138,7 @@ definition = "dimer"
 count = 100
 density = 2500.0
 material = "glass"          # must match a [[dem.materials]] entry
-velocity = 0.5             # optional: each component uniform in [-v, +v]
+velocity = 0.5             # optional: each component uniform in [-v, +v]; 0 = at rest
 region = { type = "block", min = [0.001, 0.001, 0.001], max = [0.019, 0.019, 0.019] }
 ```
 
