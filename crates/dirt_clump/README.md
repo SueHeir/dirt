@@ -74,6 +74,13 @@ for any sphere sizes and overlap. Each sub-sphere's force still includes its sha
 the weight, so per-atom fixes apply to it: freezing every sub-sphere holds the clump,
 and freezing some removes only their shares. The rest still acts at the centre of mass.
 
+## Restart
+
+A checkpoint holds the full state of every body, so a resumed run continues the
+uninterrupted one. The checkpoint decides which clumps exist: `[[clump.insert]]` is
+ignored when one is loaded. Checkpoints of clumps from versions that did not save the
+bodies are refused; those without clumps still load.
+
 ## Example
 
 A minimal end-to-end run — drop dimer clumps into a box under gravity — is in

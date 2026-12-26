@@ -108,6 +108,13 @@
 //! clump, and freezing some removes only their shares. The rest still acts at the
 //! centre of mass. [`dirt_atom::CentralForce`] records those shares.
 //!
+//! # Restart
+//!
+//! A checkpoint holds the full state of every body, so a resumed run continues the
+//! uninterrupted one. The checkpoint decides which clumps exist: `[[clump.insert]]` is
+//! ignored when one is loaded. Checkpoints of clumps from versions that did not save the
+//! bodies are refused.
+//!
 //! # Configuration
 //!
 //! Clump definitions and insertion live under the `[clump]` TOML section
@@ -136,22 +143,22 @@
 // API intent here — do not add empty doc comments just to satisfy the lint.
 #![deny(missing_docs)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use serde::Deserialize;
-use soil_derive::AtomData;
 
 use soil_core::{
     register_atom_data, Accum, Atom, AtomDataRegistry, CommResource, CommState, Config, Domain,
     GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
-    ParticlesWith, Read, Real, Region, RunState, ScheduleSetupSet, Write, EXCHANGE, PBC,
-    REVERSE_SEND_FORCE,
+    ParticlesWith, Read, Real, Region, RunConfig, RunState, ScheduleSetupSet, Write, EXCHANGE, PBC,
+    REVERSE_SEND_FORCE, UPDATE_CYCLE,
 };
 use soil_fixes::PinRegistry;
+use soil_print::{check_stage_end_save, read_restart, write_restart, RestartConfig};
 
 #[cfg(feature = "mpi_backend")]
 use soil_core::CommTopology;
@@ -164,7 +171,9 @@ use dirt_schedule::{
     CONTACT_FORCE,
 };
 
+mod atom;
 pub mod body;
+pub use atom::ClumpAtom;
 pub use body::{
     compute_inertia_tensor_analytical, compute_inertia_tensor_montecarlo,
     compute_inertia_tensor_montecarlo_seeded, diagonalize_inertia, has_overlap,
@@ -241,40 +250,6 @@ pub struct ClumpTopConfig {
     /// named definition into the domain.
     #[serde(default)]
     pub insert: Option<Vec<ClumpInsertConfig>>,
-}
-
-// ── Per-atom clump data ─────────────────────────────────────────────────────
-
-/// Per-atom clump membership and body-frame offset data.
-///
-/// Every atom gets these fields. For atoms not in a clump, `body_id` is 0.
-/// Sub-spheres store their body-frame offset for position reconstruction.
-#[derive(AtomData)]
-pub struct ClumpAtom {
-    /// Body ID this atom belongs to (0 = not in a clump).
-    /// Encoded as f64 for AtomData compatibility; use as u32.
-    #[forward]
-    pub body_id: Vec<f64>,
-
-    /// Local offset from body COM in body frame [x, y, z].
-    #[forward]
-    pub body_offset: Vec<[f64; 3]>,
-}
-
-impl Default for ClumpAtom {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ClumpAtom {
-    /// Creates an empty `ClumpAtom` column with no per-atom entries.
-    pub fn new() -> Self {
-        ClumpAtom {
-            body_id: Vec::new(),
-            body_offset: Vec::new(),
-        }
-    }
 }
 
 // ── Clump registry (runtime data) ──────────────────────────────────────────
@@ -499,6 +474,29 @@ impl Plugin for ClumpPlugin {
                 .after(CLUMP_POSITION_UPDATE),
             ParticleSimScheduleSet::PostFinalIntegration,
         );
+
+        // The rigid bodies travel through a checkpoint with their sub-spheres.
+        app.add_setup_system(
+            restore_bodies
+                .after(read_restart)
+                .run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
+        );
+        app.add_update_system(
+            attach_bodies_to_checkpoint
+                .after(CLUMP_POSITION_UPDATE)
+                .before(write_restart)
+                .before(check_stage_end_save)
+                .run_if(checkpoint_due),
+            ParticleSimScheduleSet::PostFinalIntegration,
+        );
+        app.add_update_system(
+            detach_bodies_from_checkpoint
+                .after(write_restart)
+                .after(check_stage_end_save)
+                .before(UPDATE_CYCLE),
+            ParticleSimScheduleSet::PostFinalIntegration,
+        );
     }
 
     fn try_build(&self, app: &mut App) -> Result<(), AppError> {
@@ -559,6 +557,80 @@ fn validate_clump_insertion_region(region: &Region) -> Result<(), AppError> {
 }
 
 // ── Systems ─────────────────────────────────────────────────────────────────
+
+/// Replaces the bodies inserted at setup by those of a loaded checkpoint.
+fn restore_bodies(
+    mut atoms: ResMut<Atom>,
+    mut store: ResMut<MultisphereBodyStore>,
+    particles: ParticlesWith<'_, Write<ClumpAtom>>,
+    comm: Res<CommResource>,
+) {
+    let missing = particles.with(|mut clump| {
+        let loaded = clump.take_checkpoint_bodies();
+        let from_checkpoint = loaded.is_some();
+        if let Some(bodies) = loaded {
+            store.bodies = bodies;
+        }
+        let nlocal = atoms.nlocal() as usize;
+        let ids: HashSet<u32> = clump.body_id[..nlocal].iter().map(|&b| b as u32).collect();
+        // A rank whose checkpoint is empty still holds the bodies that setup inserted.
+        store.bodies.retain(|body| ids.contains(&body.id));
+        store.generate_map();
+        if from_checkpoint {
+            for i in (0..nlocal).filter(|&i| is_body_atom(&clump, i)) {
+                atoms.inv_mass[i] = 0.0;
+            }
+        }
+        let missing = ids.iter().filter(|&&b| b > 0 && store.map(b).is_none());
+        missing.count()
+    });
+    let missing = comm.all_reduce_sum_f64(missing as f64);
+    assert!(
+        missing == 0.0,
+        "the restart file has no rigid-body data for {missing} of its clumps, because an older \
+         version of DIRT wrote it. Their orientation and angular momentum are lost, so the run \
+         cannot be resumed. Repeat the run that wrote the file with this version."
+    );
+}
+
+/// Whether SOIL may write a checkpoint at the end of this step.
+fn checkpoint_due(
+    restart: Option<Res<RestartConfig>>,
+    run_config: Option<Res<RunConfig>>,
+    run_state: Option<Res<RunState>>,
+    scheduler: Res<SchedulerManager>,
+) -> bool {
+    let (Some(restart), Some(run_config), Some(run_state)) = (restart, run_config, run_state)
+    else {
+        return false;
+    };
+    if scheduler.index >= run_config.num_stages() {
+        return false;
+    }
+    let stage = run_config.current_stage(scheduler.index);
+    let interval = stage
+        .overrides
+        .get("restart_interval")
+        .and_then(|interval| interval.as_integer())
+        .and_then(|interval| usize::try_from(interval).ok())
+        .unwrap_or(restart.interval);
+    // A stage can end on any step, so one that saves at its end always counts.
+    stage.save_at_end || (interval > 0 && run_state.total_cycle.is_multiple_of(interval))
+}
+
+/// Lets the next checkpoint carry the bodies of this rank.
+fn attach_bodies_to_checkpoint(
+    atoms: Res<Atom>,
+    store: Res<MultisphereBodyStore>,
+    particles: ParticlesWith<'_, Write<ClumpAtom>>,
+) {
+    particles.with(|mut clump| clump.attach_bodies(atoms.nlocal() as usize, &store));
+}
+
+/// Removes the bodies from the per-atom data after the checkpoint.
+fn detach_bodies_from_checkpoint(particles: ParticlesWith<'_, Write<ClumpAtom>>) {
+    particles.with(|mut clump| clump.detach_bodies());
+}
 
 /// Extend `Domain::ghost_cutoff` by the maximum clump bounding radius.
 ///
@@ -1689,6 +1761,46 @@ mod tests {
             .register_for_atoms(ClumpAtom::new(), &atoms)
             .unwrap();
         (atoms, registry, MultisphereBodyStore::new())
+    }
+
+    /// Loads a checkpoint without body data over the setup state of one dimer.
+    fn load_checkpoint_without_bodies(body_ids: [f64; 2]) -> App {
+        let (mut atoms, registry, mut store) = setup_clump_test();
+        let def = make_dimer_def();
+        insert_clump(
+            &mut atoms, &registry, &mut store, &def, [0.0; 3], [0.0; 3], 2500.0, 0, 1,
+        );
+        {
+            let mut clump = registry.expect_mut::<ClumpAtom>("test");
+            // SAFETY: two rows replace two rows, and the test reads no other extension.
+            unsafe {
+                clump.truncate(0);
+                for id in body_ids {
+                    assert_eq!(clump.unpack(&[id, 0.0, 0.0, 0.0]), 4);
+                }
+            }
+        }
+        let mut app = App::new();
+        app.add_resource(CommResource(Box::new(SingleProcessComm::new())));
+        app.add_resource(atoms);
+        app.add_resource(registry);
+        app.add_resource(store);
+        app.add_setup_system(restore_bodies, ScheduleSetupSet::PostSetup);
+        app.prepare();
+        app
+    }
+
+    #[test]
+    #[should_panic(expected = "no rigid-body data for 1 of its clumps")]
+    fn a_checkpoint_of_clumps_without_their_bodies_is_refused() {
+        load_checkpoint_without_bodies([1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_checkpoint_without_clumps_needs_no_bodies() {
+        let app = load_checkpoint_without_bodies([0.0, 0.0]);
+        let store = app.get_resource_ref::<MultisphereBodyStore>().unwrap();
+        assert!(store.bodies.is_empty(), "the inserted clump is not kept");
     }
 
     #[test]

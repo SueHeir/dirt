@@ -82,6 +82,10 @@ path = "examples/measure_plane_throughput/public_output.rs"
 name = "hopper_quiescence_history"
 path = "examples/hopper_quiescence/history.rs"
 
+[[test]]
+name = "clump_restart"
+path = "examples/clump_dimer_drop/restart.rs"
+
 [[example]]
 name = "run"
 path = "examples/run/main.rs"
