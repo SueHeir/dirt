@@ -100,13 +100,7 @@
 //! single averaged moment (the trace / 3) and is kept for backward
 //! compatibility. New code should use the full-tensor functions above.
 //!
-//! # Gravity
-//!
-//! Gravity acts on a clump as its total weight at the centre of mass, with no torque,
-//! for any sphere sizes and overlap. Each sub-sphere's force still includes its share
-//! of the weight, so per-atom fixes apply to it: freezing every sub-sphere holds the
-//! clump, and freezing some removes only their shares. The rest still acts at the
-//! centre of mass. [`dirt_atom::CentralForce`] records those shares.
+//! # Forces from fixes
 //!
 //! Forces are collected from the sub-spheres in `PreFinalIntegration`, so a system that
 //! changes `Atom::force` of a sub-sphere acts on the clump if it runs in `PostForce` or earlier.
@@ -123,6 +117,14 @@
 //! uninterrupted one. The checkpoint decides which clumps exist: `[[clump.insert]]` is
 //! ignored when one is loaded. Checkpoints of clumps from versions that did not save the
 //! bodies are refused.
+//!
+//! # Gravity
+//!
+//! Gravity acts on a clump as its total weight at the centre of mass, with no torque,
+//! for any sphere sizes and overlap. Each sub-sphere's force still includes its share
+//! of the weight, so per-atom fixes apply to it: freezing every sub-sphere holds the
+//! clump, and freezing some removes only their shares. The rest still acts at the
+//! centre of mass. [`dirt_atom::CentralForce`] records those shares.
 //!
 //! # Configuration
 //!
@@ -384,8 +386,8 @@ impl Plugin for ClumpPlugin {
             ScheduleSetupSet::Setup,
         );
 
-        // Snap sub-spheres to the body COM before atoms wrap, leave the box or migrate, so
-        // that all of them take the same way as their body.
+        // Before any exchange, snap sub-sphere positions to body COM so they
+        // wrap, leave the box and migrate together with their body.
         app.add_update_system(
             snap_subspheres_to_body_com
                 .label(CLUMP_SNAP)
@@ -675,7 +677,7 @@ fn extend_ghost_cutoff_for_clumps(
     }
 }
 
-/// Snap sub-sphere positions to their body COM before atoms wrap, leave the box or migrate.
+/// Snap sub-sphere positions to their body COM before atom exchange.
 ///
 /// A sub-sphere on the other side of a face or subdomain boundary would otherwise be
 /// removed on its own, or migrate to a rank that does not hold its body.

@@ -219,7 +219,8 @@ fn assert_the_rank_layout_does_not_matter(name: &str, bonds: impl Fn(&Case) -> S
         assert_eq!(state.bonds, expected.bonds, "{grid:?}: {made} of {wanted}");
         let error = velocity_difference(&state, &expected);
         println!("{name} on {grid:?}: velocity off by {error:e}");
-        let tolerance = f64::max(1.0e-10, 1.0e3 * Real::EPSILON as f64);
+        // Stored positions round the bond force: stiffness 1.6e4 N/m on 1e-5 kg for 0.4 ms.
+        let tolerance = f64::max(1.0e-10, 1.0e4 * Real::EPSILON as f64);
         assert!(error < tolerance, "{grid:?}: off by {error:e} m/s");
     }
 }
