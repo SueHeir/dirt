@@ -36,6 +36,8 @@ isn't reached.
 > - `hopper_quiescence`: the long timing table. Its configuration stops on the overlap
 >   guard, before and after the fixes.
 > - `perf_mpi_scaling` and the `monkey_shear` campaign.
+> - `bench_lammps_head_to_head`: the BPM throughput on 2, 4 and 8 ranks, which needs an idle
+>   machine.
 
 **Evidence tiers** (decreasing strength): *Analytical* — a closed-form reference;
 *Cross-code* — agreement with LAMMPS, which tests implementation consistency under a
@@ -1140,7 +1142,7 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 | hopper_beverloo | Beverloo (empirical) + Choi/Kudrolli/Bazant quasi-2D experiment | empirical correlation / published slot exponent | PASS; exponent 1.57 vs 1.5 and published 1.48; prefactor untested |
 | plate_sinkage | Bekker form only | empirical / qualitative | DIAGNOSTIC; shallow trend plausible, deep-sinkage departure unresolved; no soil-specific parameter claim |
 | mankoc_silo | Mankoc et al. (2007) Granular Matter 9(6):407-414 (`arXiv:0707.4550`) 2D flat-bottom silo | empirical / paper benchmark | PASS (7/7 gates) across `R = 1.5..100`; `n = 1.5487` (`R² = 0.999980`), `C'_* = 1.2892` vs `1.0904` (18.23%), `b = 0.397`, Mankoc log-RMS `0.0677 < 0.1426` asymp. Beverloo `k=1`; jamming onset between `R = 3` and `4`, not gated; `R = 1.5, 2.0` jam-dominated (`N < 15`) |
-| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.128%`, rotating drum clumps steady avalanching `Δθ = 0.213°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput: granular `0.59–0.68×` (5.39× at 8r), rigid drum `0.98×` (1r) to `0.88×` (8r), BPM `0.16×` (1r) to `0.07×` (8r) (`tag_to_index` HashMap per-step bottleneck) |
+| lammps_head_to_head | live LAMMPS 22Jul2025 (`GRANULAR`, `RIGID`, `BPM`) | cross-code + MPI scaling | PASS (3/3 physics gates: pour `Δz = 0.128%`, rotating drum clumps steady avalanching `Δθ = 0.213°` over `t ∈ [1.2, 2.5] s`, BPM tension slope `2.73e-10` & exact `432` broken bonds); throughput: granular `0.59–0.68×` (5.39× at 8r), rigid drum `0.98×` (1r) to `0.88×` (8r), BPM `0.16×` (1r), WITHHELD on 2–8 ranks (bonds across ranks were missing) (`tag_to_index` HashMap per-step bottleneck) |
 
 ## What is not validated
 
@@ -1214,8 +1216,10 @@ on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
    tensile force (`720.556326 N`) and failure strain (`0.0100`) match to all
    printed digits (`0.0%`), and post-fracture broken bond count matches
    **exactly** (`432` vs `432`). Scaling (11,520 atoms / 32,496 bonds × 4,000
-   steps): DIRT `3.53 → 8.45 M` (1→4 ranks, `2.39×`) and `8.27 M` at 8
-   ranks (`0.07–0.16×` of LAMMPS `21.86 → 110.69 M`).
+   steps): DIRT `3.53 M` on one rank (`0.16×` of LAMMPS `21.86 M`). The rates on
+   2, 4 and 8 ranks (`5.44`, `8.45` and `8.27 M`) are **withdrawn**: 144, 432 and 1,392 of
+   the 32,496 bonds, those across rank boundaries, were missing. That bug is fixed, and
+   the final kinetic energy no longer depends on the rank count.
 
 LAMMPS itself ran up to `2.2×` faster than in the previous table, so the throughput
 changes reflect the state of the machine as well as the code.
@@ -1229,9 +1233,9 @@ changes reflect the state of the machine as well as the code.
 models, not physical truth against experiment. Case 2 uses non-overlapping
 touching dimers (exact analytical parallel-axis inertia in both codes) and an
 example-local rotating cylinder wall (`dirt_wall::WallCylinder` does not yet
-support `omega`). Case 3 exposes a concrete performance gap (`0.07–0.16×` of LAMMPS)
+support `omega`). Case 3 exposes a concrete performance gap (`0.16×` of LAMMPS on one rank)
 driven by `dirt_bond::bond_force` rebuilding a `HashMap<u32, usize>` every
-timestep and thin-subdomain halo bloat at 8 ranks. Full details and reproduction
+timestep. Full details and reproduction
 commands live in [`bench_lammps_head_to_head/README.md`](bench_lammps_head_to_head/README.md).
 
 ## `bench_lpbf_recoating` — metal LPBF blade recoating: Escano et al. (2018) and NIST AMS 100-56

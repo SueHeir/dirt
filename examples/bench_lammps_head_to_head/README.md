@@ -50,14 +50,31 @@ by `0.315°`. Case 3 is unchanged.
 | | 4 | `30.27` | `34.06` | `0.89×` | `3.27×` | `3.61×` |
 | | 8 | `51.49` | `58.28` | `0.88×` | `5.56×` | `6.18×` |
 | **3. BPM tension** (11,520 atoms / 32,496 bonds) | 1 | `3.53` | `21.86` | `0.16×` | `1.00×` | `1.00×` |
-| | 2 | `5.44` | `39.75` | `0.14×` | `1.54×` | `1.82×` |
-| | 4 | `8.45` | `69.16` | `0.12×` | `2.39×` | `3.16×` |
-| | 8 | `8.27` | `110.69` | `0.07×` | `2.34×` | `5.06×` |
+| | 2 | `5.44` † | `39.75` | `0.14×` † | `1.54×` † | `1.82×` |
+| | 4 | `8.45` † | `69.16` | `0.12×` † | `2.39×` † | `3.16×` |
+| | 8 | `8.27` † | `110.69` | `0.07×` † | `2.34×` † | `5.06×` |
 
 LAMMPS itself ran up to `2.2×` faster than in the previous table, so the changes reflect the
 state of the machine as well as the code.
 
+† **Withdrawn.** `auto_bond` did not bond particles on different ranks, so these runs pulled
+bars that were cut at the rank boundaries. That bug is fixed:
+
+| Ranks | Bonds before | Bonds now | Final kinetic energy before | Final kinetic energy now |
+|---:|---:|---:|---:|---:|
+| 1 | 32,496 | 32,496 | `2.8773e-3 J` | `2.8773e-3 J` |
+| 2 | 32,352 | 32,496 | `3.5654e-3 J` | `2.8773e-3 J` |
+| 4 | 32,064 | 32,496 | `7.4632e-4 J` | `2.8773e-3 J` |
+| 8 | 31,104 | 32,496 | `7.4632e-4 J` | `2.8773e-3 J` |
+
+The rates need a new measurement on an idle machine. On a shared one, the median of three runs
+on 1, 2, 4 and 8 ranks was `1.24`, `2.08`, `4.47` and `4.34` M atom-steps/s before the fix and
+`1.12`, `2.44`, `3.14` and `4.51` after it, with up to a factor of two between repeated runs.
+The parity results use one rank and are byte-identical with the fix.
+
 ![MPI Strong Scaling](plots/mpi_strong_scaling.png)
+
+*The case 3 panels show the withdrawn runs.*
 
 ## Honest Read & Known Limitations
 
@@ -65,7 +82,7 @@ state of the machine as well as the code.
 2. **Rotating cylinder wall lives in the example binary.** `dirt_wall::WallCylinder` is currently static (no `omega` parameter), so `bench_lammps_head_to_head/main.rs` implements `rotating_drum_wall_force` with an MPI-migrating `DrumSpring` `AtomData` column using `dirt_wall`'s exact Hertz–Tsuji–Mindlin equations. Promoting `omega` into `dirt_wall::WallCylinder` is tracked as a follow-up.
 3. **Touching (non-overlapping) rigid dimers.** Using non-overlapping dimers avoids Monte Carlo overlap-volume inertia differences (LAMMPS `fix rigid/small` sums sphere inertias via parallel-axis theorem without subtracting overlap volume). Overlapping-clump inertia parity is not tested here.
 4. **Dynamic grip groups.** In Case 3 both grip groups use `dynamic = true`, which is exact for stationary and monotonically pulling grips. Static groups used to hold the wrong atoms after the bin sort at step 0. That bug is fixed in SOIL and covered by [`mpi_state_validation`](../mpi_state_validation/README.md); the harness has not been switched to static groups.
-5. **BPM throughput bottleneck.** DIRT's `DemBondPlugin` is `0.12–0.16×` of LAMMPS `bpm/spring` on 1–4 ranks and stops scaling at 8 ranks (`4×2×1` grid, `0.07×`) primarily because `dirt_bond::bond_force` allocates and rebuilds a `HashMap<u32, usize>` (`tag_to_index`) of all atoms every timestep, runs the full 4-channel beam kernel + granular pair loop even when rotational channels are zero, and uses a `2.5 × r_0` ghost cutoff that bloats halos on thin subdomains.
+5. **BPM throughput bottleneck.** DIRT's `DemBondPlugin` is `0.16×` of LAMMPS `bpm/spring` on one rank (the rates on more ranks are withdrawn, see above) primarily because `dirt_bond::bond_force` allocates and rebuilds a `HashMap<u32, usize>` (`tag_to_index`) of all atoms every timestep, runs the full 4-channel beam kernel + granular pair loop even when rotational channels are zero, and uses a `2.5 × r_0` ghost cutoff that bloats halos on thin subdomains.
 
 ## Reproduce
 

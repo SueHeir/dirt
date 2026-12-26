@@ -83,6 +83,20 @@ with bonded chains on 1, 2 and 4 ranks. It checks static group membership at
 every step, and contact and bond history through a written checkpoint. It also
 checks which bonds a restart creates when `[bonds]` has changed.
 
+### Clump restart and box exit
+
+The [`clump_restart`](clump_dimer_drop/restart.rs) test drops 80 clumps onto a frictional
+floor and compares a resumed run with an uninterrupted one on 1, 2 and 4 ranks: position,
+velocity, orientation, angular momentum, and contact and wall springs. The
+[`clump_boundaries`](clump_dimer_drop/boundaries.rs) test checks that clumps leave a fixed box
+as a whole, and at the same time on every rank layout.
+
+### Bond creation across ranks
+
+The [`bond_creation`](bond_mpi_drift/bond_creation.rs) test compares the bonds and the motion
+of a bonded bar on 1, 2 and 4 ranks, for `auto_bond` and for a bond file, and checks that a
+pair that touches and is listed gets one bond.
+
 ### Clump inertia sampler
 
 [`bench_clump_inertia_sampler`](bench_clump_inertia_sampler/README.md) verifies
