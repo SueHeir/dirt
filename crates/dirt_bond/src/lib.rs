@@ -1097,10 +1097,109 @@ fn bond_creation_allowed(creation: Res<BondCreation>) -> bool {
     creation.allowed
 }
 
-/// Auto-bond initially touching particles at setup time. Uses periodic
-/// minimum-image distances on axes flagged periodic in `Domain`, so a
-/// single-rank periodic chain whose endpoints are within bond reach across
-/// the wrap (e.g. a closed-loop fibre) gets its seam bond like any other.
+/// One particle as every rank sees it during bond creation.
+struct Bead {
+    tag: u32,
+    radius: f64,
+    pos: [f64; 3],
+}
+
+/// Collects the particles of all ranks, because no ghosts exist while bonds are created.
+fn gather_beads(comm: &CommResource, atoms: &Atom, dem: &DemAtom) -> Vec<Bead> {
+    let mut rows: Vec<f64> = (0..atoms.nlocal() as usize)
+        .flat_map(|i| {
+            let [x, y, z] = atoms.pos[i].map(|x| x as f64);
+            [atoms.tag[i] as f64, dem.radius[i], x, y, z]
+        })
+        .collect();
+    if comm.rank() == 0 {
+        for rank in 1..comm.size() {
+            rows.extend(comm.recv_f64(rank));
+        }
+        for rank in 1..comm.size() {
+            comm.send_f64(rank, &rows);
+        }
+    } else {
+        comm.send_f64(0, &rows);
+        rows = comm.recv_f64(0);
+    }
+    rows.chunks_exact(5)
+        .map(|row| Bead {
+            tag: row[0] as u32,
+            radius: row[1],
+            pos: [row[2], row[3], row[4]],
+        })
+        .collect()
+}
+
+/// Distance between two points, to the nearest image on periodic axes.
+fn nearest_distance(domain: &Domain, a: [f64; 3], b: [f64; 3]) -> f64 {
+    let periodic = domain.periodic_flags();
+    let mut d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    for k in 0..3 {
+        if periodic[k] {
+            d[k] -= domain.size[k] * (d[k] / domain.size[k]).round();
+        }
+    }
+    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+}
+
+/// Beads ordered along x, to find those near a point without a search over all pairs.
+struct SortedBeads<'a> {
+    beads: &'a [Bead],
+    /// `(x within the box, index into beads)` in ascending order.
+    order: Vec<(f64, usize)>,
+    low: f64,
+    /// Box length along x, or `None` if x is not periodic.
+    period: Option<f64>,
+}
+
+impl<'a> SortedBeads<'a> {
+    fn new(beads: &'a [Bead], domain: &Domain) -> Self {
+        let mut sorted = SortedBeads {
+            beads,
+            order: Vec::new(),
+            low: domain.boundaries_low[0],
+            period: domain.is_periodic(0).then_some(domain.size[0]),
+        };
+        let keys = beads.iter().enumerate();
+        sorted.order = keys.map(|(i, b)| (sorted.key(b.pos[0]), i)).collect();
+        sorted.order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        sorted
+    }
+
+    fn key(&self, x: f64) -> f64 {
+        let x = x - self.low;
+        self.period.map_or(x, |period| x.rem_euclid(period))
+    }
+
+    /// Beads whose nearest image lies within `reach` of `x` along x, in ascending index order.
+    fn near(&self, x: f64, reach: f64) -> impl Iterator<Item = &'a Bead> {
+        let x = self.key(x);
+        let period = self.period.unwrap_or(0.0);
+        let images: &[f64] = if self.period.is_some() {
+            &[-1.0, 0.0, 1.0]
+        } else {
+            &[0.0]
+        };
+        let mut found = Vec::new();
+        for image in images {
+            let x = x + image * period;
+            let start = self.order.partition_point(|&(key, _)| key < x - reach);
+            let near = self.order[start..].iter();
+            found.extend(
+                near.take_while(|(key, _)| *key <= x + reach)
+                    .map(|&(_, i)| i),
+            );
+        }
+        found.sort_unstable();
+        found.dedup();
+        let beads = self.beads;
+        found.into_iter().map(move |i| &beads[i])
+    }
+}
+
+/// Bonds initially touching particles, on any ranks and across periodic faces.
 pub fn auto_bond_touching(
     atoms: Res<Atom>,
     particles: ParticlesWith<'_, (Read<DemAtom>, Write<BondStore>)>,
@@ -1119,54 +1218,42 @@ pub fn auto_bond_touching(
         }
 
         let tol = bond_config.bond_tolerance;
-        let pflags = domain.periodic_flags();
-        let box_size = domain.size;
-        let mut bond_count = 0u64;
+        let beads = gather_beads(&comm, &atoms, &dem);
+        let sorted = SortedBeads::new(&beads, &domain);
+        let max_radius = beads.iter().map(|b| b.radius).fold(0.0, f64::max);
+        let mut entries = 0u64;
 
         for i in 0..nlocal {
-            for j in (i + 1)..nlocal {
-                let mut d = [
-                    atoms.pos[j][0] as f64 - atoms.pos[i][0] as f64,
-                    atoms.pos[j][1] as f64 - atoms.pos[i][1] as f64,
-                    atoms.pos[j][2] as f64 - atoms.pos[i][2] as f64,
-                ];
-                for k in 0..3 {
-                    if pflags[k] {
-                        d[k] -= box_size[k] * (d[k] / box_size[k]).round();
-                    }
-                }
-                let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                let sum_r = dem.radius[i] + dem.radius[j];
-                if dist <= sum_r * tol {
+            let pos = atoms.pos[i].map(|x| x as f64);
+            // The margin covers the rounding of the wrapped x coordinate.
+            let reach = (dem.radius[i] + max_radius) * tol * (1.0 + 1.0e-6);
+            for bead in sorted.near(pos[0], reach) {
+                let dist = nearest_distance(&domain, pos, bead.pos);
+                if bead.tag != atoms.tag[i] && dist <= (dem.radius[i] + bead.radius) * tol {
                     bond_store.bonds[i].push(BondEntry {
-                        partner_tag: atoms.tag[j],
+                        partner_tag: bead.tag,
                         bond_type: 0,
                         r0: dist,
                     });
-                    bond_store.bonds[j].push(BondEntry {
-                        partner_tag: atoms.tag[i],
-                        bond_type: 0,
-                        r0: dist,
-                    });
-                    bond_count += 1;
+                    entries += 1;
                 }
             }
         }
 
+        // Each bond is stored with both of its atoms.
+        let bonds = comm.all_reduce_sum_f64(entries as f64) / 2.0;
         if comm.rank() == 0 {
-            println!("DemBond: auto-bonded {} pairs", bond_count);
+            println!("DemBond: auto-bonded {bonds} pairs");
         }
     });
 }
 
-/// Load bonds from a LAMMPS data file's `Bonds` section. r₀ is computed
-/// using periodic minimum-image distance on axes flagged periodic in
-/// `Domain`, so explicit bonds that wrap across a periodic seam get the
-/// correct rest length (= shortest periodic distance, not the full
-/// across-the-box distance).
+/// Loads the bonds listed in a LAMMPS data file, whichever ranks hold their particles.
+///
+/// The rest length is the distance to the nearest image on periodic axes.
 pub fn load_bonds_from_file(
     atoms: Res<Atom>,
-    particles: ParticlesWith<'_, Write<BondStore>>,
+    particles: ParticlesWith<'_, (Read<DemAtom>, Write<BondStore>)>,
     bond_config: Res<BondConfig>,
     comm: Res<CommResource>,
     domain: Res<soil_core::Domain>,
@@ -1203,11 +1290,13 @@ pub fn load_bonds_from_file(
         tag_to_local.insert(atoms.tag[i], i);
     }
 
-    particles.with(|mut bond_store| {
+    particles.with(|(dem, mut bond_store)| {
         while bond_store.bonds.len() < nlocal {
             bond_store.bonds.push(Vec::new());
         }
 
+        let beads = gather_beads(&comm, &atoms, &dem);
+        let positions: HashMap<u32, [f64; 3]> = beads.iter().map(|b| (b.tag, b.pos)).collect();
         let mut bond_count = 0u64;
 
         for RawBond {
@@ -1216,39 +1305,19 @@ pub fn load_bonds_from_file(
             tag2,
         } in raw_bonds
         {
-            let idx1 = match tag_to_local.get(&tag1) {
-                Some(&i) => i,
-                None => continue,
+            let (Some(&pos1), Some(&pos2)) = (positions.get(&tag1), positions.get(&tag2)) else {
+                continue;
             };
-            let idx2 = match tag_to_local.get(&tag2) {
-                Some(&i) => i,
-                None => continue,
-            };
-
-            let mut d = [
-                atoms.pos[idx2][0] as f64 - atoms.pos[idx1][0] as f64,
-                atoms.pos[idx2][1] as f64 - atoms.pos[idx1][1] as f64,
-                atoms.pos[idx2][2] as f64 - atoms.pos[idx1][2] as f64,
-            ];
-            let pflags = domain.periodic_flags();
-            let box_size = domain.size;
-            for k in 0..3 {
-                if pflags[k] {
-                    d[k] -= box_size[k] * (d[k] / box_size[k]).round();
+            let r0 = nearest_distance(&domain, pos1, pos2);
+            for (tag, partner_tag) in [(tag1, tag2), (tag2, tag1)] {
+                if let Some(&i) = tag_to_local.get(&tag) {
+                    bond_store.bonds[i].push(BondEntry {
+                        partner_tag,
+                        bond_type,
+                        r0,
+                    });
                 }
             }
-            let r0 = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-
-            bond_store.bonds[idx1].push(BondEntry {
-                partner_tag: tag2,
-                bond_type,
-                r0,
-            });
-            bond_store.bonds[idx2].push(BondEntry {
-                partner_tag: tag1,
-                bond_type,
-                r0,
-            });
             bond_count += 1;
         }
 
@@ -1316,8 +1385,7 @@ pub fn extend_ghost_cutoff_for_bonds(
         return;
     }
 
-    // Global max r0 across all ranks (bonds currently only exist on the
-    // rank(s) that auto-bonded or loaded them at setup).
+    // Global max r0 across all ranks.
     let Some(local_max_r0) = particles.with(|bond_store| {
         let bond_store = bond_store?;
         let mut m = 0.0f64;
@@ -2224,7 +2292,9 @@ Bonds
 
         let mut registry = AtomDataRegistry::new();
         registry.register_for_atoms(dem, &atom).unwrap();
-        registry.register_for_atoms(BondStore::new(), &atom).unwrap();
+        registry
+            .register_for_atoms(BondStore::new(), &atom)
+            .unwrap();
         registry
             .register_for_atoms(BondHistoryStore::new(), &atom)
             .unwrap();
@@ -2266,7 +2336,9 @@ Bonds
 
         let mut registry = AtomDataRegistry::new();
         registry.register_for_atoms(dem, &atom).unwrap();
-        registry.register_for_atoms(BondStore::new(), &atom).unwrap();
+        registry
+            .register_for_atoms(BondStore::new(), &atom)
+            .unwrap();
         registry
             .register_for_atoms(BondHistoryStore::new(), &atom)
             .unwrap();

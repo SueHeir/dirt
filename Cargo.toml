@@ -86,6 +86,10 @@ path = "examples/hopper_quiescence/history.rs"
 name = "clump_restart"
 path = "examples/clump_dimer_drop/restart.rs"
 
+[[test]]
+name = "bond_creation"
+path = "examples/bond_mpi_drift/bond_creation.rs"
+
 [[example]]
 name = "run"
 path = "examples/run/main.rs"

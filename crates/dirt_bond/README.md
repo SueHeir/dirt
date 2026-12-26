@@ -14,7 +14,8 @@ critical-damping ratio; bonds can break under a configurable failure
 criterion and yield under configurable plasticity models.
 
 Bonds are created at setup either by **auto-bonding** initially touching
-pairs or by **loading a LAMMPS `Bonds` section**. Periodic minimum-image
+pairs or by **loading a LAMMPS `Bonds` section**. Both bond pairs whose particles are
+on different ranks, so the bonds do not depend on the rank layout. Periodic minimum-image
 distances are used so closed-loop / wrapping bonds get the correct rest
 length. Across MPI ranks, `ghost_cutoff` is automatically extended to keep
 bonded partners (and their 1-3 shared neighbours) visible as ghosts.
@@ -151,8 +152,7 @@ With `[restart] read = true`, the checkpoint decides which bonds exist:
 | holds none, and is too old to record whether bonds were asked for | ignored |
 
 The second row lets a pack settle without bonds and be cemented at a restart. The
-settling run must already include `DemBondPlugin`. As on a fresh start, only pairs
-whose two particles are on the same rank are bonded.
+settling run must already include `DemBondPlugin`.
 
 All ranks take the same decision. Rank 0 prints a line whenever `auto_bond` or
 `file` is ignored. Add `DemBondPlugin` after the plugin that loads the checkpoint
