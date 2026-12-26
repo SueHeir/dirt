@@ -142,8 +142,15 @@
 //! 0.717 on one sphere, as a single sphere does, at 0.676 when tilted by 45° (at the contact), and
 //! at 0.633 when it lands flat. LAMMPS gives the same values: `pair_style granular` and
 //! `fix wall/gran` also replace the mass of a particle in a rigid body by the mass of the body
-//! ([pair_gran](https://docs.lammps.org/pair_gran.html),
+//! ([`pair_granular.cpp`](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/GRANULAR/pair_granular.cpp),
 //! [fix wall/gran](https://docs.lammps.org/fix_wall_gran.html)).
+//!
+//! Type-C rolling damping (`rolling_model = "type_c"`, between particles only) takes its rolling
+//! inertia `7/5 M r²` from the body mass `M` and the sphere radius `r`. `rolling_damping` therefore
+//! acts between two clumps, which earlier versions left undamped, and a contact with a single
+//! sphere counts the inertia of both. This is not the clump's real inertia about the contact, so
+//! the damping ratio is approximate. For a compact clump of seven spheres it is about 2.1 times
+//! smaller than `rolling_damping`. LAMMPS has no Type-C model to compare with.
 //!
 //! [`BodyMass`] holds the body mass of each atom; `Atom::mass` remains the share of each sphere.
 //!

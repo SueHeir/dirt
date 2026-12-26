@@ -56,9 +56,11 @@ LAMMPS curve covers the spheres only.*
 
 Contact damping now uses the mass of the whole clump instead of the share of one sphere
 ([contact damping](../../crates/dirt_clump/README.md#contact-damping)). Each collision of a
-clump therefore loses more energy, and most of all when several spheres touch at once. The
-estimate knows neither effect: it treats a clump as a sphere with its bounding diameter and
-the configured restitution.
+clump therefore loses more energy. Part of the change restores the configured restitution,
+which the old damping exceeded. The rest comes mainly from off-centre impacts, where the clump
+also turns and the whole mass damps too strongly. Impacts on several spheres at once lose the
+most energy each, but are rare in this dilute gas. The estimate knows none of these effects: it
+treats a clump as a sphere with its bounding diameter and the configured restitution.
 
 ## References
 
