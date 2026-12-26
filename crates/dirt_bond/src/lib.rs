@@ -79,6 +79,12 @@
 //! τ = |F_t| / A  +  |M_tor| r_b / J      →  break if τ > τ_max   (shear)
 //! ```
 //!
+//! ## When a bond ends
+//!
+//! A bond ends on all ranks in the same step, and contact between the two particles resumes.
+//! It ends when the criterion trips, when [`BondRemovals`] requests it, or when one of its
+//! particles leaves the simulation. `bonds_broken` counts the first two, over all ranks.
+//!
 //! ## Bond geometry
 //!
 //! The bond radius for each pair is `r_b = bond_radius_ratio · min(R_i, R_j)`.
@@ -190,7 +196,7 @@
 #![deny(missing_docs)]
 
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -864,9 +870,9 @@ pub struct BondMetrics {
     pub strain_sum: f64,
     /// Number of active bonds evaluated this step.
     pub bond_count: usize,
-    /// Number of bonds broken during this step.
+    /// Number of bonds broken during this step whose lower-tag atom is on this rank.
     pub bonds_broken_this_step: usize,
-    /// Cumulative number of bonds broken since the start of the simulation.
+    /// Number of bonds this rank has counted as broken since the start of the run.
     pub total_bonds_broken: usize,
     /// Number of bonds skipped this step because the partner atom was not
     /// present as a local or ghost. Non-zero means `ghost_cutoff` is too
@@ -955,6 +961,7 @@ impl Plugin for DemBondPlugin {
         app.add_resource(BondMetrics::default());
         app.add_resource(BondBreakage::default());
         app.add_resource(BondPlasticity::default());
+        app.add_resource(BondRemovals::default());
         soil_core::register_atom_data!(app, BondHistoryStore::new());
         let after_checkpoint_loader = app.get_resource_ref::<RestartConfig>().is_some();
         app.add_resource(BondCreation {
@@ -1115,14 +1122,8 @@ struct Bead {
     pos: [f64; 3],
 }
 
-/// Collects the particles of all ranks, because no ghosts exist while bonds are created.
-fn gather_beads(comm: &CommResource, atoms: &Atom, dem: &DemAtom) -> Vec<Bead> {
-    let mut rows: Vec<f64> = (0..atoms.nlocal() as usize)
-        .flat_map(|i| {
-            let [x, y, z] = atoms.pos[i].map(|x| x as f64);
-            [atoms.tag[i] as f64, dem.radius[i], x, y, z]
-        })
-        .collect();
+/// Concatenates the rows of all ranks, in rank order, on every rank.
+fn gather_rows(comm: &CommResource, mut rows: Vec<f64>) -> Vec<f64> {
     if comm.rank() == 0 {
         for rank in 1..comm.size() {
             rows.extend(comm.recv_f64(rank));
@@ -1130,10 +1131,21 @@ fn gather_beads(comm: &CommResource, atoms: &Atom, dem: &DemAtom) -> Vec<Bead> {
         for rank in 1..comm.size() {
             comm.send_f64(rank, &rows);
         }
-    } else {
-        comm.send_f64(0, &rows);
-        rows = comm.recv_f64(0);
+        return rows;
     }
+    comm.send_f64(0, &rows);
+    comm.recv_f64(0)
+}
+
+/// Collects the particles of all ranks, because no ghosts exist while bonds are created.
+fn gather_beads(comm: &CommResource, atoms: &Atom, dem: &DemAtom) -> Vec<Bead> {
+    let rows: Vec<f64> = (0..atoms.nlocal() as usize)
+        .flat_map(|i| {
+            let [x, y, z] = atoms.pos[i].map(|x| x as f64);
+            [atoms.tag[i] as f64, dem.radius[i], x, y, z]
+        })
+        .collect();
+    let rows = gather_rows(comm, rows);
     rows.chunks_exact(5)
         .map(|row| Bead {
             tag: row[0] as u32,
@@ -1485,9 +1497,103 @@ pub fn init_bond_history(
     });
 }
 
+// ── Bond removal ────────────────────────────────────────────────────────────
+
+/// Bonds to remove by hand; every rank may add any bond, whichever ranks hold its particles.
+///
+/// The next evaluation of [`bond_force`] removes them on all ranks, after the bond has acted once
+/// more, and counts them as broken. Do not edit [`BondStore`] directly: other ranks would keep
+/// their copy of the bond and go on suppressing contact.
+#[derive(Default)]
+pub struct BondRemovals {
+    pairs: Vec<(u32, u32)>,
+}
+
+impl BondRemovals {
+    /// Requests the removal of the bond between two particles; nothing happens without one.
+    pub fn remove(&mut self, tag_a: u32, tag_b: u32) {
+        self.pairs.push((tag_a, tag_b));
+    }
+}
+
+/// What ended bonds in one force evaluation, on one rank or on all.
+#[derive(Default)]
+struct EndedBonds {
+    /// Pairs whose bond failed or was removed by hand.
+    broken: Vec<(u32, u32)>,
+    /// Partners that a bonded particle of this rank does not see; on all ranks, those that no
+    /// longer exist.
+    gone: Vec<u32>,
+}
+
+impl EndedBonds {
+    /// Combines the findings of all ranks.
+    fn share(self, comm: Option<&CommResource>, atoms: &Atom) -> Self {
+        let found = (self.broken.len() + self.gone.len()) as f64;
+        let found = comm.map_or(found, |comm| comm.all_reduce_sum_f64(found));
+        if found == 0.0 {
+            return Self::default();
+        }
+        let gather = |rows: Vec<f64>| match comm {
+            Some(comm) => gather_rows(comm, rows),
+            None => rows,
+        };
+        let broken = self.broken.iter();
+        let broken = gather(broken.flat_map(|&(a, b)| [a as f64, b as f64]).collect());
+        let unseen = gather(self.gone.iter().map(|&tag| tag as f64).collect());
+        let mut gone: HashSet<u32> = unseen.iter().map(|&tag| tag as u32).collect();
+        if !gone.is_empty() {
+            let local = atoms.tag[..atoms.nlocal() as usize].iter();
+            let alive = local.filter(|tag| gone.contains(tag));
+            for tag in gather(alive.map(|&tag| tag as f64).collect()) {
+                gone.remove(&(tag as u32));
+            }
+        }
+        EndedBonds {
+            broken: broken
+                .chunks_exact(2)
+                .map(|pair| (pair[0] as u32, pair[1] as u32))
+                .collect(),
+            gone: gone.into_iter().collect(),
+        }
+    }
+
+    /// Removes the bonds from local particles and ghosts; returns how many broken ones this rank
+    /// owned.
+    fn remove(
+        &self,
+        tags: &[u32],
+        nlocal: usize,
+        bonds: &mut BondStore,
+        history: &mut BondHistoryStore,
+    ) -> usize {
+        let pair = |a: u32, b: u32| (a.min(b), a.max(b));
+        let broken: HashSet<_> = self.broken.iter().map(|&(a, b)| pair(a, b)).collect();
+        let gone: HashSet<_> = self.gone.iter().collect();
+        let mut owned = 0;
+        for (i, &tag) in tags.iter().enumerate() {
+            let ended =
+                |partner: u32| broken.contains(&pair(tag, partner)) || gone.contains(&partner);
+            if let Some(list) = bonds.bonds.get_mut(i).filter(|list| !list.is_empty()) {
+                let failed = |b: &&BondEntry| {
+                    tag < b.partner_tag && broken.contains(&pair(tag, b.partner_tag))
+                };
+                if i < nlocal {
+                    owned += list.iter().filter(failed).count();
+                }
+                list.retain(|b| !ended(b.partner_tag));
+            }
+            if let Some(list) = history.history.get_mut(i) {
+                list.retain(|h| !ended(h.partner_tag));
+            }
+        }
+        owned
+    }
+}
+
 // ── Force system ────────────────────────────────────────────────────────────
 
-/// Computes BPM bond forces and moments for all local atoms.
+/// Computes BPM bond forces and moments for all local atoms, and ends bonds on all ranks.
 pub fn bond_force(
     mut atoms: ResMut<Atom>,
     particles: ParticlesWith<
@@ -1504,9 +1610,15 @@ pub fn bond_force(
     mut metrics: ResMut<BondMetrics>,
     mut virial: Option<ResMut<VirialStress>>,
     domain: Res<soil_core::Domain>,
+    comm: Option<Res<CommResource>>,
+    mut removals: Option<ResMut<BondRemovals>>,
 ) {
+    let mut ended = EndedBonds::default();
+    if let Some(removals) = &mut removals {
+        ended.broken.append(&mut removals.pairs);
+    }
     particles.with(|(mut dem, mut hist, bonds)| {
-        let mut bonds = match bonds {
+        let bonds = match bonds {
             Some(b) => b,
             None => return,
         };
@@ -1555,15 +1667,13 @@ pub fn bond_force(
             tag_to_index.insert(atoms.tag[idx], idx);
         }
 
-        let mut bonds_to_break: Vec<(u32, u32)> = Vec::new();
-
         for i in 0..nlocal {
             for b_idx in 0..bonds.bonds[i].len() {
                 let bond = &bonds.bonds[i][b_idx];
                 let j = match tag_to_index.get(&bond.partner_tag) {
                     Some(&idx) => idx,
                     None => {
-                        metrics.missing_partner_skips += 1;
+                        ended.gone.push(bond.partner_tag);
                         continue;
                     }
                 };
@@ -1931,7 +2041,7 @@ pub fn bond_force(
                     .check(&geom, &loads, &kin, &thr)
                     .is_some()
                 {
-                    bonds_to_break.push((atoms.tag[i], bond.partner_tag));
+                    ended.broken.push((atoms.tag[i], bond.partner_tag));
                     continue;
                 }
 
@@ -1974,28 +2084,22 @@ pub fn bond_force(
                 metrics.bond_count += 1;
             }
         }
+    });
 
-        if !bonds_to_break.is_empty() {
-            for (tag_a, tag_b) in &bonds_to_break {
-                for idx in 0..atoms.len() {
-                    if atoms.tag[idx] == *tag_a || atoms.tag[idx] == *tag_b {
-                        let partner = if atoms.tag[idx] == *tag_a {
-                            *tag_b
-                        } else {
-                            *tag_a
-                        };
-                        if idx < bonds.bonds.len() {
-                            bonds.bonds[idx].retain(|b| b.partner_tag != partner);
-                        }
-                        if idx < hist.history.len() {
-                            hist.history[idx].retain(|h| h.partner_tag != partner);
-                        }
-                    }
-                }
-            }
-
-            metrics.bonds_broken_this_step += bonds_to_break.len();
-            metrics.total_bonds_broken += bonds_to_break.len();
+    // Every rank takes part, because each may hold particles or ghosts of a bond that ended.
+    let unseen = ended.gone.clone();
+    let ended = ended.share(comm.as_deref(), &atoms);
+    let alive = unseen.iter().filter(|tag| !ended.gone.contains(tag));
+    metrics.missing_partner_skips += alive.count();
+    if ended.broken.is_empty() && ended.gone.is_empty() {
+        return;
+    }
+    particles.with(|(_, mut history, bonds)| {
+        if let Some(mut bonds) = bonds {
+            let nlocal = atoms.nlocal() as usize;
+            let broken = ended.remove(&atoms.tag, nlocal, &mut bonds, &mut history);
+            metrics.bonds_broken_this_step += broken;
+            metrics.total_bonds_broken += broken;
         }
     });
 }
@@ -2020,6 +2124,7 @@ pub fn output_bond_metrics(
     let strain_sum = comm.all_reduce_sum_f64(metrics.strain_sum);
     let bond_count = comm.all_reduce_sum_f64(metrics.bond_count as f64);
     let missing_global = comm.all_reduce_sum_f64(metrics.missing_partner_skips as f64);
+    let bonds_broken = comm.all_reduce_sum_f64(metrics.total_bonds_broken as f64);
 
     if missing_global > 0.0 && !metrics.warned_missing_partner && comm.rank() == 0 {
         eprintln!(
@@ -2039,7 +2144,7 @@ pub fn output_bond_metrics(
         } else {
             thermo.set("bond_strain", 0.0);
         }
-        thermo.set("bonds_broken", metrics.total_bonds_broken as f64);
+        thermo.set("bonds_broken", bonds_broken);
         thermo.set("bond_missing", missing_global);
     }
 }

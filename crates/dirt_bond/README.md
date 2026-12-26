@@ -69,6 +69,15 @@ Per-bond thresholds are drawn once at creation from the bond's tag pair plus
 `seed`, so the breakage pattern is **MPI-decomposition independent and
 bit-reproducible**.
 
+## When a bond ends
+
+A bond ends on all ranks in the same step, and contact between the two particles resumes.
+It ends when the criterion trips, when `BondRemovals` requests it, or when one of its
+particles leaves the simulation. `bonds_broken` counts the first two, over all ranks.
+
+To remove a bond by hand, call `BondRemovals::remove` from any rank. Editing `BondStore`
+directly leaves copies of the bond on other ranks.
+
 ## Plasticity
 
 The bending and axial channels are independently optional
@@ -190,7 +199,7 @@ via `soil_core`'s `BondStore`.
 | Key | Meaning |
 |-----|---------|
 | `bond_strain` | Mean axial strain `δ/r₀` over all live bonds this step (0 if none) |
-| `bonds_broken` | Cumulative count of bonds broken since the run started |
+| `bonds_broken` | Bonds broken on all ranks since the run started |
 | `bond_missing` | Bonds skipped this step because the partner atom was not visible (ghost cutoff too small / MPI split through a bond) |
 
 ## Concepts

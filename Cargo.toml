@@ -90,6 +90,10 @@ path = "examples/clump_dimer_drop/restart.rs"
 name = "bond_creation"
 path = "examples/bond_mpi_drift/bond_creation.rs"
 
+[[test]]
+name = "bond_breakage"
+path = "examples/bond_mpi_drift/bond_breakage.rs"
+
 [[example]]
 name = "run"
 path = "examples/run/main.rs"
