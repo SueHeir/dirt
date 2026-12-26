@@ -6,7 +6,7 @@ use dirt_core::prelude::*;
 use soil_core::BondStore;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
 
 const CASE: &str = "BOND_CREATION_CONFIG";
 const OUTPUT: &str = "BOND_CREATION_OUTPUT";
@@ -53,7 +53,8 @@ impl Case {
         format!("file = \"{}/beads.data\"", self.dir.display())
     }
 
-    fn run(&self, bonds: &str, grid: [usize; 3]) -> State {
+    /// Starts a run with extra lines in `[neighbor]` and `[restart]`.
+    fn start(&self, bonds: &str, grid: [usize; 3], neighbor: &str, restart: &str) -> Output {
         let [x, y, z] = grid;
         let config = format!(
             r#"
@@ -76,6 +77,10 @@ boundary_z = "fixed"
 [neighbor]
 skin_fraction = 1.2
 bin_size = 0.002
+{neighbor}
+
+[restart]
+{restart}
 
 [[dem.materials]]
 name = "glass"
@@ -118,7 +123,12 @@ steps = {STEPS}
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, config)
             .env(OUTPUT, &self.dir);
-        let output = command.output().expect("start the child simulation");
+        command.output().expect("start the child simulation")
+    }
+
+    fn run(&self, bonds: &str, grid: [usize; 3]) -> State {
+        let ranks: usize = grid.iter().product();
+        let output = self.start(bonds, grid, "", "");
         assert!(
             output.status.success(),
             "{}\n{}",
@@ -190,7 +200,7 @@ fn child() {
     app.add_resource(Config::from_str(&config));
     app.add_resource(Input {
         filename: String::new(),
-        output_dir: None,
+        output_dir: std::env::var(OUTPUT).ok(),
     });
     app.add_plugins(CorePlugins)
         .add_plugins(GranularDefaultPlugins)
@@ -253,4 +263,34 @@ fn a_pair_that_touches_and_is_listed_gets_one_bond() {
     );
     let listed = both.bonds.keys().filter(|(_, _, kind)| *kind == 3);
     assert_eq!(listed.count(), 2 * 32, "a listed bond keeps its type");
+}
+
+#[test]
+fn bonds_need_newton_on() {
+    let case = Case::new("newton");
+    let grids: &[[usize; 3]] = if cfg!(feature = "mpi_backend") {
+        &[[1, 1, 1], [2, 1, 1]]
+    } else {
+        &[[1, 1, 1]]
+    };
+    for &grid in grids {
+        let refused = |bonds: &str, restart: &str| {
+            let output = case.start(bonds, grid, "newton = false", restart);
+            let errors = String::from_utf8_lossy(&output.stderr);
+            let explained = errors.contains("bonds need `newton = true` in [neighbor]");
+            assert!(
+                explained != output.status.success(),
+                "a refusal must give the reason: {errors}"
+            );
+            explained
+        };
+        assert!(refused(AUTO, ""), "touching beads on {grid:?}");
+        assert!(refused(&case.file(), ""), "listed beads on {grid:?}");
+        assert!(!refused("", ""), "a run without bonds on {grid:?}");
+
+        let written = case.start(AUTO, grid, "", "interval = 100");
+        assert!(written.status.success());
+        assert!(refused("", "read = true"), "a checkpoint on {grid:?}");
+        std::fs::remove_dir_all(case.dir.join("restart")).unwrap();
+    }
 }

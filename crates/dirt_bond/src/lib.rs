@@ -140,6 +140,11 @@
 //! slope_multipliers   = [0.5, 0.1, 0.0]
 //! ```
 //!
+//! ## Neighbor list
+//!
+//! Bonds need `newton = true` in `[neighbor]`, the default. A run that has bonds and
+//! `newton = false` stops during setup.
+//!
 //! ## Restart
 //!
 //! With `[restart] read = true`, the checkpoint decides which bonds exist:
@@ -213,7 +218,7 @@ use dirt_schedule::{
     AUTO_BOND, BOND_BREAKAGE_INIT, BOND_FORCE, BOND_GHOST_CUTOFF, BOND_PLASTICITY_INIT, LOAD_BONDS,
 };
 use soil_core::{
-    Atom, AtomData, BondEntry, BondStore, CommResource, Config, Domain, Optional,
+    Atom, AtomData, BondEntry, BondStore, CommResource, Config, Domain, Neighbor, Optional,
     ParticleSimScheduleSet, ParticlesWith, Read, ScheduleSetupSet, VirialStress,
     VirialStressPlugin, Write, NEIGHBOR_SETUP,
 };
@@ -995,6 +1000,13 @@ impl Plugin for DemBondPlugin {
                 .run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
+        app.add_setup_system(
+            require_newton_for_bonds
+                .after(AUTO_BOND)
+                .after(LOAD_BONDS)
+                .run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
+        );
         // ghost_cutoff must cover bond length (bonded partners across ranks)
         // AND 2× bond length (shared-neighbour 1-3 exclusion at rank boundaries).
         // Must run AFTER bonds are created and BEFORE neighbor_setup bakes the
@@ -1434,6 +1446,22 @@ fn read_and_parse_bonds(
         lines.push(l);
     }
     parse_bonds_section(&lines)
+}
+
+/// Refuses bonds without reverse communication, which returns bond forces from ghosts.
+fn require_newton_for_bonds(
+    particles: ParticlesWith<'_, Read<BondStore>>,
+    neighbor: Option<Res<Neighbor>>,
+    comm: Res<CommResource>,
+) {
+    let entries = particles.with(|store| store.bonds.iter().map(Vec::len).sum::<usize>());
+    let bonds = comm.all_reduce_sum_f64(entries as f64) / 2.0;
+    assert!(
+        bonds == 0.0 || neighbor.is_none_or(|neighbor| neighbor.newton),
+        "bonds need `newton = true` in [neighbor], but this run has {bonds} bonds and \
+         `newton = false`, which would lose the bond force on particles that are bonded across \
+         a rank boundary or a periodic face"
+    );
 }
 
 /// Extends `Domain::ghost_cutoff` so bonded partners (and their 1-3

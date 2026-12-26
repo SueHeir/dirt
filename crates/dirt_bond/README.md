@@ -150,6 +150,12 @@ slope_multipliers  = [0.5, 0.1, 0.0]
 # format = "lammps_data"
 ```
 
+## Neighbor list
+
+Bonds need `newton = true` in `[neighbor]`, the default. A run that has bonds and
+`newton = false` stops during setup, because the bond force on a particle that is bonded
+across a rank boundary or a periodic face would be lost.
+
 ## Restart
 
 With `[restart] read = true`, the checkpoint decides which bonds exist:
