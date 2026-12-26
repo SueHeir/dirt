@@ -355,3 +355,31 @@ fn holding_one_sphere_removes_only_its_share_of_the_weight() {
         assert_motion(&case, small_share * G);
     }
 }
+
+#[test]
+fn setforce_replaces_every_other_force_on_a_clump() {
+    let ranks: &[usize] = if cfg!(feature = "mpi_backend") {
+        &[1, 2, 4]
+    } else {
+        &[1]
+    };
+    for extra in [
+        "[[setforce]]\ngroup = \"all\"\n\n[[addforce]]\ngroup = \"all\"\nfx = 1.0e-4\nfz = -3.0e-4",
+        concat!(
+            large_sphere!(),
+            "[[setforce]]\ngroup = \"all\"\n\n[[addforce]]\ngroup = \"large\"\nfy = 2.0e-4"
+        ),
+    ] {
+        for clump_first in [false, true] {
+            for &ranks in ranks {
+                let case = Case {
+                    extra,
+                    clump_first,
+                    ranks,
+                    ..Case::new(UNEQUAL_DIMER)
+                };
+                assert_motion(&case, 0.0);
+            }
+        }
+    }
+}

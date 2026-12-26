@@ -108,6 +108,9 @@
 //! clump, and freezing some removes only their shares. The rest still acts at the
 //! centre of mass. [`dirt_atom::CentralForce`] records those shares.
 //!
+//! Forces are collected from the sub-spheres in `PreFinalIntegration`, so a system that
+//! changes `Atom::force` of a sub-sphere acts on the clump if it runs in `PostForce` or earlier.
+//!
 //! # Restart
 //!
 //! A checkpoint holds the full state of every body, so a resumed run continues the
@@ -155,7 +158,7 @@ use soil_core::{
     register_atom_data, Accum, Atom, AtomDataRegistry, CommResource, CommState, Config, Domain,
     GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
     ParticlesWith, Read, Real, Region, RunConfig, RunState, ScheduleSetupSet, Write, EXCHANGE, PBC,
-    REVERSE_SEND_FORCE, UPDATE_CYCLE,
+    UPDATE_CYCLE,
 };
 use soil_fixes::PinRegistry;
 use soil_print::{check_stage_end_save, read_restart, write_restart, RestartConfig};
@@ -168,7 +171,6 @@ use dirt_schedule::{
     CLUMP_EXCHANGE, CLUMP_FINAL_INTEGRATION, CLUMP_FORCE_AGGREGATION, CLUMP_GHOST_CUTOFF,
     CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_LOST_ATOM_CHECK, CLUMP_PBC,
     CLUMP_POSITION_UPDATE, CLUMP_PRE_EXCHANGE_UPDATE, CLUMP_REMAP, CLUMP_RESTORE, CLUMP_SNAP,
-    CONTACT_FORCE,
 };
 
 mod atom;
@@ -437,14 +439,11 @@ impl Plugin for ClumpPlugin {
         );
 
         // Force aggregation: sub-sphere forces → body force/torque
-        // Must run after reverse_send_force so ghost sub-sphere forces are
-        // accumulated back to their owning atoms before aggregation to bodies.
+        // Runs in the phase after PostForce, where ghost forces are returned to their
+        // owners and fixes change the force, so the body receives the final force.
         app.add_update_system(
-            aggregate_clump_forces
-                .label(CLUMP_FORCE_AGGREGATION)
-                .after(CONTACT_FORCE)
-                .after(REVERSE_SEND_FORCE),
-            ParticleSimScheduleSet::PostForce,
+            aggregate_clump_forces.label(CLUMP_FORCE_AGGREGATION),
+            ParticleSimScheduleSet::PreFinalIntegration,
         );
 
         // Body final integration (half-kick after new forces)
