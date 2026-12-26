@@ -164,6 +164,9 @@ With `[restart] read = true`, the checkpoint decides which bonds exist:
 The second row lets a pack settle without bonds and be cemented at a restart. The
 settling run must already include `DemBondPlugin`.
 
+Broken bonds stay broken, and contact between their particles stays active. A bond that
+only one of its particles holds, as older versions could write, is removed.
+
 All ranks take the same decision. Rank 0 prints a line whenever `auto_bond` or
 `file` is ignored. Add `DemBondPlugin` after the plugin that loads the checkpoint
 (`PrintPlugin`, part of `CorePlugins`); a restart in the other order is an error.

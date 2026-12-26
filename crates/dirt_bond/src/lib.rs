@@ -151,6 +151,9 @@
 //! | holds none, but bonds were configured before it | ignored; broken bonds stay broken |
 //! | holds none, and is too old to record whether bonds were asked for | ignored |
 //!
+//! Broken bonds stay broken, and contact between their particles stays active. A bond that
+//! only one of its particles holds, as older versions could write, is removed.
+//!
 //! All ranks take the same decision. Rank 0 prints a line whenever `auto_bond` or
 //! `file` is ignored. Add [`DemBondPlugin`] after the plugin that loads the checkpoint
 //! (`PrintPlugin`, part of `CorePlugins`); a restart in the other order is an error.
@@ -968,7 +971,11 @@ impl Plugin for DemBondPlugin {
             after_checkpoint_loader,
             allowed: true,
         });
-        // Setup systems of one set run in registration order, so this precedes bond creation.
+        // Setup systems of one set run in registration order, so these precede bond creation.
+        app.add_setup_system(
+            drop_one_sided_bonds.run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
+        );
         app.add_setup_system(
             decide_bond_creation.run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
@@ -1044,6 +1051,43 @@ impl Plugin for DemBondPlugin {
 struct BondCreation {
     after_checkpoint_loader: bool,
     allowed: bool,
+}
+
+/// Removes checkpointed bonds that only one of their particles holds; such a bond had ended.
+fn drop_one_sided_bonds(
+    atoms: Res<Atom>,
+    particles: ParticlesWith<'_, (Write<BondStore>, Write<BondHistoryStore>)>,
+    restart: Option<Res<RestartConfig>>,
+    comm: Res<CommResource>,
+) {
+    if !restart.is_some_and(|config| config.read) {
+        return;
+    }
+    particles.with(|(mut bonds, mut history)| {
+        let tags = &atoms.tag[..atoms.nlocal() as usize];
+        let rows = tags.iter().zip(&bonds.bonds);
+        let rows = rows.flat_map(|(&tag, list)| {
+            list.iter()
+                .flat_map(move |b| [tag as f64, b.partner_tag as f64])
+        });
+        let rows = gather_rows(&comm, rows.collect());
+        let ends = rows
+            .chunks_exact(2)
+            .map(|row| (row[0] as u32, row[1] as u32));
+        let ends: HashSet<(u32, u32)> = ends.collect();
+        let mut dropped = 0;
+        for (i, &tag) in tags.iter().enumerate() {
+            let whole = |partner: u32| ends.contains(&(partner, tag));
+            let before = bonds.bonds[i].len();
+            bonds.bonds[i].retain(|b| whole(b.partner_tag));
+            history.history[i].retain(|h| whole(h.partner_tag));
+            dropped += before - bonds.bonds[i].len();
+        }
+        let dropped = comm.all_reduce_sum_f64(dropped as f64);
+        if dropped > 0.0 && comm.rank() == 0 {
+            println!("DemBond: removed {dropped} ended bonds that the checkpoint still held");
+        }
+    });
 }
 
 /// Applies the [restart rule](crate#restart) to the checkpoint state of all ranks.
@@ -2163,6 +2207,32 @@ mod tests {
             normal_stiffness: 1e7,
             ..BondConfig::default()
         }
+    }
+
+    /// Bonds of each particle after a restart from a pair whose first particle holds `ends` bonds.
+    fn bonds_after_restart(ends: usize) -> Vec<usize> {
+        let mut app = build_pair_app_with(0.001, 0.002, make_bond_config(), [0.0; 3], [0.0; 3]);
+        let store = |app: &App, change: &dyn Fn(&mut BondStore)| {
+            let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+            let mut store = registry.expect_mut::<BondStore>("test");
+            change(&mut store);
+            store.bonds.iter().map(Vec::len).collect()
+        };
+        let _: Vec<usize> = store(&app, &|store| store.bonds[0].truncate(ends));
+        app.add_resource(CommResource(Box::new(SingleProcessComm::new())));
+        app.add_resource(RestartConfig {
+            read: true,
+            ..Default::default()
+        });
+        app.add_setup_system(drop_one_sided_bonds, ScheduleSetupSet::PostSetup);
+        app.prepare();
+        store(&app, &|_| {})
+    }
+
+    #[test]
+    fn a_checkpointed_bond_with_one_end_is_removed() {
+        assert_eq!(bonds_after_restart(1), [1, 1], "a whole bond stays");
+        assert_eq!(bonds_after_restart(0), [0, 0]);
     }
 
     /// Build a 2-atom pair simulation app. `vel1`/`omega1` apply to atom index 1.
