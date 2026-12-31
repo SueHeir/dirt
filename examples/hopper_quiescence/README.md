@@ -120,10 +120,11 @@ re-piled discharge sleeps fully (KE = 0, 97% pairs skipped) by the end.
 ![Hopper quiescence validation](plots/hopper_quiescence_validation.png)
 
 *Short matched `val_*.toml` run: coherence is plotted against the baseline
-reference discharge curve and fill-height reference. Latest run: FAIL. The discharge
-curves differ by up to 1.17%, outside the ±1% gate (0.5% before the contact-history fix);
-the fill-height delta of 0.25 mm passes. Phase wall times are shown for the same run,
-which is 1.16× faster with coherence.*
+reference discharge curve and fill-height reference. Latest run: PASS. The discharge
+curves differ by up to 0.83%, inside the ±1% gate, and the fill heights by 0.01 mm. The
+previous run failed with 1.17%; since then, inserted particles no longer overlap across the
+periodic faces. One run per variant cannot separate the two. Phase wall times are shown for
+the same run, which is 1.03× faster with coherence on a busy machine.*
 
 Key findings:
 

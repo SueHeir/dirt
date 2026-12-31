@@ -39,6 +39,10 @@ isn't reached.
 >   guard, before and after the fixes.
 > - `perf_mpi_scaling` and the `monkey_shear` campaign.
 >
+> Random insertion no longer lets particles overlap across periodic faces. This changes the
+> start of the full runs of `bench_lebc_shear` and `bench_granular_conductivity` and of the
+> sphere cases of `monkey_shear`, which were not repeated.
+>
 > Clump contacts are now damped with the mass of the whole body
 > ([contact damping](../crates/dirt_clump/README.md#contact-damping)). The clump benchmarks
 > were run again with it, except the rigid cases of `monkey_shear` and the drum throughput of
@@ -921,7 +925,8 @@ comparison is claimed.
 ![Pressure vs sinkage (linear)](bench_plate_sinkage/plots/pressure_sinkage_linear.png)
 
 *Pressure-sinkage on linear axes. The shallow response is plausible, but past about
-10 mm the pressure rises and falls, by up to 51% from its peak.*
+10 mm the pressure rises and falls, by up to 32% from its peak. The latest run fails its
+own exponent checks (n = 1.141 against at most 1.10, and 1.652 against at most 1.6).*
 
 **Honest read:** **diagnostic, not quantitative validation.** Bekker is a fitted
 soil correlation, and these softened grains, enhanced gravity, and thin periodic

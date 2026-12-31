@@ -149,7 +149,8 @@ averaging window shaded. PASS requires the printed window drift to stay below 15
 and normal-stress ratios over solid fraction against digitized Walton & Braun
 (1986) homogeneous-shear trends. PASS requires DIRT to stay inside the same
 Walton tolerance bands drawn on the figure while preserving the existing KT and
-GDR gates. Latest smoke run: PASS, 8/8.*
+GDR gates. Latest smoke run: PASS, 8/8, from a start without overlaps across the periodic
+faces.*
 
 **The smoke gate judges one chaotic run per solid fraction.** An intermediate version of
 the December 2026 fixes failed its Walton pressure shape, and the Φ = 0.2 case is at the
