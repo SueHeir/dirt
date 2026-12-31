@@ -8,13 +8,19 @@ use super::*;
 /// Identifies a rate block between runs. Its rate, interval, end and limit may change.
 fn block_key(config: &InsertConfig) -> f64 {
     let identity = format!(
-        "{:?} {:?} {:?} {:?} {:?} {:?}",
+        "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
         config.material,
         config.radius,
         config.density,
         config.region,
         config.seed.unwrap_or(0),
         config.rate_start.unwrap_or(0),
+        [
+            config.velocity,
+            config.velocity_x,
+            config.velocity_y,
+            config.velocity_z,
+        ],
     );
     let hash = identity.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
@@ -66,6 +72,22 @@ fn count_by_schedule(config: &InsertConfig, steps: usize) -> u32 {
     count.min(u64::from(config.rate_limit.unwrap_or(u32::MAX))) as u32
 }
 
+/// Warns about rate blocks that a restart can tell apart only by their order.
+fn warn_about_twins(entries: &[RateInsertEntry]) {
+    for (n, entry) in entries.iter().enumerate() {
+        let key = block_key(&entry.config);
+        if let Some(twin) = entries[..n].iter().position(|e| block_key(&e.config) == key) {
+            eprintln!(
+                "WARNING: rate blocks {} and {} have the same material, radius, density, region, \
+                 velocity, seed and rate_start. A restart tells them apart by their order, so keep \
+                 it, or give them different seeds.",
+                twin + 1,
+                n + 1,
+            );
+        }
+    }
+}
+
 /// Continues rate insertion where a loaded checkpoint stopped.
 pub(super) fn resume_rate_insertion(
     particles: ParticlesWith<'_, Write<DemAtom>>,
@@ -74,6 +96,9 @@ pub(super) fn resume_rate_insertion(
     run_state: Res<RunState>,
     mut rate_state: ResMut<RateInsertState>,
 ) {
+    if comm.rank() == 0 {
+        warn_about_twins(&rate_state.entries);
+    }
     if rate_state.entries.is_empty() || !restart.is_some_and(|config| config.read) {
         return;
     }
@@ -89,6 +114,9 @@ pub(super) fn resume_rate_insertion(
         let steps_done = run_state.total_cycle + 1;
         for (n, entry) in rate_state.entries.iter_mut().enumerate() {
             entry.total_inserted = count_by_schedule(&entry.config, steps_done);
+            if entry.total_inserted == 0 {
+                continue; // the block had not started
+            }
             if let (Some(limit), 0) = (entry.config.rate_limit, comm.rank()) {
                 eprintln!(
                     "WARNING: the checkpoint does not record how many particles rate insertion \

@@ -49,10 +49,15 @@
 //!
 //! A checkpoint records the steps done and how many particles each `rate` block has added, so a
 //! resumed run inserts exactly what the uninterrupted run would. A block is recognized by its
-//! material, radius, density, region, seed and `rate_start`; one that the checkpoint does not
-//! know starts with 0 particles. Checkpoints without the record still load: a block with a
-//! `rate_limit` then continues with the count that its rate and interval give, and a warning
-//! says so.
+//! material, radius, density, region, velocity, seed and `rate_start`; one that the checkpoint does
+//! not know starts with 0 particles. Blocks that agree in all of these are told apart by their
+//! order, and a warning says so. After blocks are reordered or removed the counts are right, but
+//! the positions change, because the random numbers depend on the place of a block in the file.
+//! Checkpoints without the record still load: a block with a `rate_limit` then continues with the
+//! count that its rate and interval give, and a warning says so.
+//!
+//! Add `DemAtomInsertPlugin` after the plugin that loads the checkpoint (`PrintPlugin`, part of
+//! `CorePlugins`); a restart in the other order is an error.
 //!
 //! ## Where this fits in an app
 //!

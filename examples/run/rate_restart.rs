@@ -10,6 +10,8 @@ use std::process::Command;
 const CASE: &str = "RATE_RESTART_CONFIG";
 const OUTPUT: &str = "RATE_RESTART_OUTPUT";
 const STEPS: usize = 400;
+/// Lets the child add `PrintPlugin`, which loads checkpoints, after the other plugins.
+const PRINT_LAST: &str = "RATE_RESTART_PRINT_LAST";
 
 #[cfg(feature = "mpi_backend")]
 const LAYOUTS: &[[usize; 3]] = &[[1, 1, 1], [2, 1, 1], [2, 2, 1]];
@@ -59,6 +61,18 @@ impl Case {
 
     /// Runs `steps` steps and returns the particles and what the run printed.
     fn run(&self, blocks: &str, restart: &str, steps: usize) -> (Particles, String) {
+        let (success, particles, text) = self.start(blocks, restart, steps, false);
+        assert!(success, "{text}");
+        (particles, text)
+    }
+
+    fn start(
+        &self,
+        blocks: &str,
+        restart: &str,
+        steps: usize,
+        print_last: bool,
+    ) -> (bool, Particles, String) {
         let [x, y, z] = self.grid;
         let config = format!(
             r#"
@@ -105,12 +119,15 @@ steps = {steps}
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, config)
             .env(OUTPUT, &self.dir)
+            .envs(print_last.then_some((PRINT_LAST, "1")))
             .output()
             .expect("start the child simulation");
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{text}");
         let mut particles = Particles::new();
+        if !output.status.success() {
+            return (false, particles, text);
+        }
         for rank in 0..ranks {
             let rows = std::fs::read_to_string(self.dir.join(format!("state_{rank}"))).unwrap();
             for line in rows.lines() {
@@ -120,7 +137,7 @@ steps = {steps}
                 assert!(previous.is_none(), "tag {} exists twice", row[0]);
             }
         }
-        (particles, text)
+        (true, particles, text)
     }
 
     /// Resumes from a checkpoint of step `step` and compares with the uninterrupted run.
@@ -182,8 +199,18 @@ fn child() {
         filename: String::new(),
         output_dir: std::env::var(OUTPUT).ok(),
     });
-    app.add_plugins(CorePlugins)
-        .add_plugins(GranularDefaultPlugins);
+    if std::env::var(PRINT_LAST).is_ok() {
+        app.add_plugins(CommunicationPlugin)
+            .add_plugins(DomainPlugin)
+            .add_plugins(NeighborPlugin)
+            .add_plugins(GroupPlugin)
+            .add_plugins(RunPlugin)
+            .add_plugins(GranularDefaultPlugins)
+            .add_plugins(PrintPlugin);
+    } else {
+        app.add_plugins(CorePlugins)
+            .add_plugins(GranularDefaultPlugins);
+    }
     app.add_update_system(
         |atoms: Res<Atom>, comm: Res<CommResource>| {
             let rows: String = (0..atoms.nlocal() as usize)
@@ -242,4 +269,57 @@ fn a_block_that_is_new_at_a_restart_starts_at_zero() {
     case.run(&BLOCKS[first], "interval = 100", 101);
     let (particles, _) = case.run(BLOCKS, "read = true", STEPS);
     assert_eq!(particles.len(), 44 + 12);
+}
+
+#[test]
+fn a_restart_needs_the_plugin_that_loads_checkpoints_first() {
+    for &grid in LAYOUTS {
+        let case = Case::new("order", grid);
+        let (success, _, text) = case.start(BLOCKS, "interval = 100", 101, true);
+        assert!(success, "a run without a restart may use any order: {text}");
+        let (success, _, text) = case.start(BLOCKS, "read = true", 10, true);
+        let expected = "needs DemAtomInsertPlugin to be added after PrintPlugin or CorePlugins";
+        assert!(!success && text.contains(expected), "{grid:?}: {text}");
+    }
+}
+
+#[test]
+fn blocks_that_differ_only_in_velocity_keep_their_counts() {
+    let block = |velocity: f64, limit: usize| {
+        format!(
+            r#"
+[[particles.insert]]
+material = "glass"
+radius = 0.0005
+density = 2500.0
+velocity_y = {velocity:?}
+rate = 4
+rate_interval = 10
+rate_limit = {limit}
+region = {{ type = "block", min = [0.001, 0.001, 0.001], max = [0.019, 0.019, 0.019] }}
+"#
+        )
+    };
+    let case = Case::new("velocity", [1, 1, 1]);
+    let (_, text) = case.run(&(block(0.5, 40) + &block(-0.5, 16)), "interval = 200", 201);
+    assert!(!text.contains("same material"), "{text}");
+    let (particles, _) = case.run(&(block(-0.5, 16) + &block(0.5, 40)), "read = true", 100);
+    assert_eq!(particles.len(), 56);
+    let (_, text) = case.run(&(block(0.5, 40) + &block(0.5, 16)), "", 1);
+    assert!(
+        text.contains("rate blocks 1 and 2 have the same material"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_checkpoint_before_the_first_particle_needs_no_warning() {
+    let late = BLOCKS[BLOCKS.rfind("[[").unwrap()..].replace("rate_start = 10", "rate_start = 150");
+    for &grid in LAYOUTS {
+        let case = Case::new("empty", grid);
+        case.run(&late, "interval = 100", 101);
+        let (particles, text) = case.run(&late, "read = true", STEPS);
+        assert_eq!(particles.len(), 12, "{grid:?}");
+        assert!(!text.contains("WARNING: the checkpoint"), "{text}");
+    }
 }

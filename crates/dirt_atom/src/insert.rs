@@ -72,7 +72,7 @@ pub use configuration::{
 };
 pub use immediate::dem_insert_atoms;
 pub use rate::dem_rate_insert;
-pub use setup::DemAtomInsertPlugin;
+pub use setup::{require_checkpoint_loader, DemAtomInsertPlugin};
 pub use timestep::{spring_timestep, TimestepLimits};
 
 #[cfg(test)]

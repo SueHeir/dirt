@@ -2,7 +2,23 @@ use super::checkpoint::{attach_rate_record, detach_rate_record, resume_rate_inse
 use super::timestep::calculate_delta_time;
 use super::*;
 use soil_core::UPDATE_CYCLE;
-use soil_print::{check_stage_end_save, read_restart, write_restart};
+use soil_print::{check_stage_end_save, write_restart, RestartConfig};
+
+/// Stops a restart if `plugin`, which is being built, comes before the one that loads checkpoints.
+///
+/// Setup systems of one phase run in the order in which their plugins were added.
+pub fn require_checkpoint_loader(app: &mut App, plugin: &'static str) {
+    let loaded_first = app.get_resource_ref::<RestartConfig>().is_some();
+    app.add_setup_system(
+        move |restart: Option<Res<RestartConfig>>| {
+            assert!(
+                loaded_first || !restart.is_some_and(|config| config.read),
+                "[restart] read = true needs {plugin} to be added after PrintPlugin or CorePlugins"
+            );
+        },
+        ScheduleSetupSet::PreSetup,
+    );
+}
 
 // ── DemAtomInsertPlugin ─────────────────────────────────────────────────────
 
@@ -50,6 +66,7 @@ density = 2500.0
     }
 
     fn build(&self, app: &mut App) {
+        require_checkpoint_loader(app, "DemAtomInsertPlugin");
         app.add_resource(RateInsertState::default());
         app.add_resource(TimestepLimits::default());
         app.add_resource(IncompleteStart::default());
@@ -66,9 +83,7 @@ density = 2500.0
         )
         .add_setup_system(calculate_delta_time, ScheduleSetupSet::PostSetup)
         .add_setup_system(
-            resume_rate_insertion
-                .after(read_restart)
-                .run_if(first_stage_only()),
+            resume_rate_insertion.run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         )
         .add_update_system(

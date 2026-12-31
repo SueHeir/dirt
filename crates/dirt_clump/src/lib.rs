@@ -118,6 +118,9 @@
 //! ignored when one is loaded. Checkpoints of clumps from versions that did not save the
 //! bodies are refused.
 //!
+//! Add `ClumpPlugin` after the plugin that loads the checkpoint (`PrintPlugin`, part of
+//! `CorePlugins`); a restart in the other order is an error.
+//!
 //! # Gravity
 //!
 //! Gravity acts on a clump as its total weight at the centre of mass, with no torque,
@@ -197,7 +200,7 @@ use soil_core::{
     DECIDE_REBUILD, EXCHANGE, PBC, UPDATE_CYCLE,
 };
 use soil_fixes::PinRegistry;
-use soil_print::{check_stage_end_save, read_restart, write_restart, RestartConfig};
+use soil_print::{check_stage_end_save, write_restart, RestartConfig};
 
 #[cfg(feature = "mpi_backend")]
 use soil_core::CommTopology;
@@ -522,10 +525,9 @@ impl Plugin for ClumpPlugin {
         );
 
         // The rigid bodies travel through a checkpoint with their sub-spheres.
+        dirt_atom::require_checkpoint_loader(app, "ClumpPlugin");
         app.add_setup_system(
-            restore_bodies
-                .after(read_restart)
-                .run_if(first_stage_only()),
+            restore_bodies.run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
         app.add_update_system(
