@@ -23,6 +23,11 @@
 //!   `fabric_zz`, `fabric_xy`, `fabric_xz`, `fabric_yz`, along with the total `contacts`
 //!   count.
 //!
+//! Contacts are counted by geometry. Overlaps between spheres of one clump, and between
+//! bonded particles, count although they carry no contact force; they raise the coordination
+//! number, hide rattlers and enter the fabric tensor and the files. Contacts with walls do
+//! not count, so a particle that only a wall supports can appear as a rattler.
+//!
 //! # Configuration
 //!
 //! All fields are optional and have sensible defaults:
