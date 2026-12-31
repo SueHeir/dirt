@@ -16,5 +16,5 @@
     "6": [30],
     "7": [31]
   },
-  "notes": "The local PDF is a primary-source artifact and its content hash is bound above. The six CSV values were manually read from the experimental rubber-cord series in Figs. 6(b) and 7; Fig. 6 values are additionally checked against the printed line in validate.py. They are approximate digitizations, not author-supplied raw data. This receipt authenticates the source and provenance only; it does not establish that DIRT's current plane-wall draft reproduces the paper's sphere-built wall assemblies or that any simulation result is valid. AI assistance was used to create this receipt and does not replace independent review of pages 5-9, 24, 30, and 31."
+  "notes": "The PDF read is a primary-source artifact and its content hash is bound above. The six CSV values were manually read from the experimental rubber-cord series in Figs. 6(b) and 7; Fig. 6 values are additionally checked against the printed line in validate.py. They are approximate digitizations, not author-supplied raw data. This receipt authenticates the source and provenance only; it does not establish that DIRT's current plane-wall draft reproduces the paper's sphere-built wall assemblies or that any simulation result is valid. AI assistance was used to create this receipt and does not replace independent review of pages 5-9, 24, 30, and 31."
 }

@@ -92,7 +92,7 @@ the complete campaign. Do not infer these values from DIRT output or tune them
 to the published curves.
 
 The paper metadata is checked through Crossref; the method claims are checked
-against the hash-bound local PDF. Approximate Fig. 6/7 values in
+against the paper itself, identified by its hash. Approximate Fig. 6/7 values in
 `data/guo_2019_rubber_cord.csv` are AI-assisted manual digitizations and are
 not raw data. Codex AI assisted this audit and its documentation. Independent
 human verification of the primary pages and any future digitization remains
