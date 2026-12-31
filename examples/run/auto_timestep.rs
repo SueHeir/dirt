@@ -64,6 +64,11 @@ poisson_ratio = 0.25
 "#,
         bin = size / 8.0,
     );
+    execute(restart, ranks, time, &config)
+}
+
+/// Runs `config` for `time` in a new process for each rank.
+fn execute(restart: Option<&Path>, ranks: usize, time: f64, config: &str) -> End {
     let exe = std::env::current_exe().expect("test executable path");
     let mut command = Command::new(if ranks == 1 {
         exe.as_os_str()
@@ -340,4 +345,50 @@ fn a_step_above_one_unit_of_time_is_not_taken_for_a_checkpoint() {
     let expected = 0.15 * RAYLEIGH * 5.0e3;
     assert!((end.dt / expected - 1.0).abs() < 1.0e-12, "{end:?}");
     assert!(!end.text.contains("checkpoint"), "{end:?}");
+}
+
+#[test]
+fn small_particles_that_fall_on_a_floor_later_stay_in_an_open_box() {
+    let config = format!(
+        r#"
+[domain]
+x_high = 1.0
+y_high = 1.0
+z_high = 4.0
+boundary_x = "fixed"
+boundary_y = "fixed"
+boundary_z = "fixed"
+
+[neighbor]
+bin_size = 0.12
+
+[gravity]
+gz = -9.81
+
+[[dem.materials]]
+name = "soft"
+youngs_mod = 1.0e7
+poisson_ratio = 0.25
+restitution = 0.5
+friction = 0.5
+
+[[wall]]
+point_z = 0.0
+normal_z = 1.0
+material = "soft"
+{}
+[[particles.insert]]
+material = "soft"
+rate = 20
+rate_interval = 200
+rate_limit = 100
+radius = 0.005
+density = 2500.0
+region = {{ type = "block", min = [0.1, 0.1, 0.1], max = [0.9, 0.9, 0.5] }}
+"#,
+        sphere(0.05, 0.5, 0.06, 0.0)
+    );
+    let end = execute(None, 1, 0.6, &config);
+    // A fall from the top of the region ends at 3.1 m/s.
+    assert!(end.particles == 101 && end.speed < 3.2, "{end:?}");
 }
