@@ -75,6 +75,10 @@ name = "clump_boundaries"
 path = "examples/clump_dimer_drop/boundaries.rs"
 
 [[test]]
+name = "clump_insertion"
+path = "examples/clump_dimer_drop/insertion.rs"
+
+[[test]]
 name = "clump_restitution"
 path = "examples/clump_dimer_drop/restitution.rs"
 
