@@ -103,6 +103,10 @@ name = "bond_breakage"
 path = "examples/bond_mpi_drift/bond_breakage.rs"
 
 [[test]]
+name = "insertion_overlaps"
+path = "examples/run/insertion_overlaps.rs"
+
+[[test]]
 name = "coordination"
 path = "examples/contact_analysis_demo/coordination.rs"
 

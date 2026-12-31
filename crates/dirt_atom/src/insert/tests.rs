@@ -770,7 +770,14 @@ fn spatial_hash_no_overlap() {
         hash.insert(i, pos);
     }
     // Far away — no overlap
-    assert!(!hash.has_overlap(&[1.0, 1.0, 1.0], 0.01, &positions, &radii, &no_pbc()));
+    assert!(!hash.has_overlap(
+        &[1.0, 1.0, 1.0],
+        0.01,
+        &positions,
+        &radii,
+        &no_pbc(),
+        |_| 1.1
+    ));
 }
 
 #[test]
@@ -780,7 +787,14 @@ fn spatial_hash_detects_overlap() {
     let radii = vec![0.05];
     hash.insert(0, &positions[0]);
     // Close enough to overlap
-    assert!(hash.has_overlap(&[0.05, 0.0, 0.0], 0.05, &positions, &radii, &no_pbc()));
+    assert!(hash.has_overlap(
+        &[0.05, 0.0, 0.0],
+        0.05,
+        &positions,
+        &radii,
+        &no_pbc(),
+        |_| 1.1
+    ));
 }
 
 #[test]
@@ -790,7 +804,14 @@ fn spatial_hash_near_boundary() {
     let radii = vec![0.04];
     hash.insert(0, &positions[0]);
     // Just across cell boundary — should still detect overlap
-    assert!(hash.has_overlap(&[0.11, 0.0, 0.0], 0.04, &positions, &radii, &no_pbc()));
+    assert!(hash.has_overlap(
+        &[0.11, 0.0, 0.0],
+        0.04,
+        &positions,
+        &radii,
+        &no_pbc(),
+        |_| 1.1
+    ));
 }
 
 #[test]
@@ -805,7 +826,7 @@ fn spatial_hash_periodic_overlap() {
     let radii = vec![0.02];
     hash.insert(0, &positions[0]);
     // Near y=0.095 edge — through PBC, distance is 0.01 < 2*0.02
-    assert!(hash.has_overlap(&[0.0, 0.095, 0.0], 0.02, &positions, &radii, &pbc));
+    assert!(hash.has_overlap(&[0.0, 0.095, 0.0], 0.02, &positions, &radii, &pbc, |_| 1.1));
 }
 
 // ── InsertConfig deserialization tests ───────────────────────────────────

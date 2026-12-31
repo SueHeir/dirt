@@ -84,6 +84,21 @@ impl SpatialHash {
         self.cells.entry(key).or_default().push(idx);
     }
 
+    /// Particles in the cell of `pos` and the cells around it.
+    fn near(&self, pos: &[f64; 3]) -> impl Iterator<Item = usize> + '_ {
+        let (x, y, z) = self.cell_key(pos);
+        (0..27)
+            .filter_map(move |n| {
+                let cell = (x + n % 3 - 1, y + n / 3 % 3 - 1, z + n / 9 - 1);
+                self.cells.get(&cell)
+            })
+            .flatten()
+            .copied()
+    }
+
+    /// Whether a particle at `pos` is too close to one of `positions`.
+    ///
+    /// `spacing(i)` is the smallest distance to particle `i`, in contact distances.
     pub(super) fn has_overlap(
         &self,
         pos: &[f64; 3],
@@ -91,44 +106,17 @@ impl SpatialHash {
         positions: &[[f64; 3]],
         radii: &[f64],
         pbc: &PeriodicBox,
+        spacing: impl Fn(usize) -> f64,
     ) -> bool {
-        // Collect all cell keys to check: 3x3x3 neighborhood plus periodic images
-        let key = self.cell_key(pos);
-        let min_dist_check = radius * 2.2; // conservative check radius
-
-        for di in -1..=1 {
-            for dj in -1..=1 {
-                for dk in -1..=1 {
-                    let neighbor_key = (key.0 + di, key.1 + dj, key.2 + dk);
-                    if let Some(indices) = self.cells.get(&neighbor_key) {
-                        for &idx in indices {
-                            let dist_sq = pbc.min_image_dist_sq(pos, &positions[idx]);
-                            let min_dist = (radius + radii[idx]) * 1.1;
-                            if dist_sq <= min_dist * min_dist {
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // For periodic axes where the box is small (< 3 cell sizes), the standard
-        // 3x3x3 neighborhood may miss periodic images. Do a brute-force check
-        // against all atoms using minimum-image distances.
-        let needs_pbc_check = (0..3)
-            .any(|d| pbc.is_periodic[d] && pbc.box_size[d] < 3.0 * self.cell_size + min_dist_check);
-        if needs_pbc_check {
-            for idx in 0..positions.len() {
-                let dist_sq = pbc.min_image_dist_sq(pos, &positions[idx]);
-                let min_dist = (radius + radii[idx]) * 1.1;
-                if dist_sq <= min_dist * min_dist {
-                    return true;
-                }
-            }
-        }
-
-        false
+        let too_close = |idx: usize, spacing: f64| {
+            let min_dist = (radius + radii[idx]) * spacing;
+            pbc.min_image_dist_sq(pos, &positions[idx]) <= min_dist * min_dist
+        };
+        // Boxes below about three cells compare all particles through the faces.
+        let small_box = (0..3)
+            .any(|d| pbc.is_periodic[d] && pbc.box_size[d] < 3.0 * self.cell_size + 2.2 * radius);
+        self.near(pos).any(|idx| too_close(idx, spacing(idx)))
+            || (small_box && (0..positions.len()).any(|idx| too_close(idx, spacing(idx))))
     }
 }
 
@@ -165,7 +153,16 @@ pub(super) struct CandidateGenerator {
     positions: Vec<[f64; 3]>,
     radii: Vec<f64>,
     pbc: PeriodicBox,
+    /// Number of particles from earlier blocks, and the smallest distance to them.
+    earlier: usize,
+    earlier_spacing: f64,
 }
+
+/// Smallest distance between two particles of one block, in contact distances.
+pub(super) const BLOCK_SPACING: f64 = 1.1;
+
+/// The same between blocks at the start, which may press a pair together on purpose.
+pub(super) const START_SPACING: f64 = 0.999;
 
 impl CandidateGenerator {
     pub(super) fn new(
@@ -180,6 +177,8 @@ impl CandidateGenerator {
             positions: Vec::with_capacity(capacity),
             radii: Vec::with_capacity(capacity),
             pbc: PeriodicBox::from_domain(domain),
+            earlier: 0,
+            earlier_spacing: BLOCK_SPACING,
         }
     }
 
@@ -187,9 +186,11 @@ impl CandidateGenerator {
         (2.0 * prepared.max_radius * 1.1).max(1e-10)
     }
 
-    /// Starts the random stream of another block and keeps the accepted particles.
-    pub(super) fn restart(&mut self, prepared: &PreparedInsert, seed: u64) {
+    /// Starts the random stream of another block, `spacing` away from the accepted particles.
+    pub(super) fn restart(&mut self, prepared: &PreparedInsert, seed: u64, spacing: f64) {
         self.rng = StdRng::seed_from_u64(seed);
+        self.earlier = self.positions.len();
+        self.earlier_spacing = spacing;
         let cell_size = Self::cell_size(prepared);
         if cell_size > self.spatial_hash.cell_size {
             self.spatial_hash = SpatialHash::new(cell_size);
@@ -205,10 +206,21 @@ impl CandidateGenerator {
             .radius
             .try_sample(&mut self.rng)
             .expect("PreparedInsert only contains a validated radius specification");
-        if self
-            .spatial_hash
-            .has_overlap(&pos, radius, &self.positions, &self.radii, &self.pbc)
-        {
+        let spacing = |idx: usize| {
+            if idx < self.earlier {
+                self.earlier_spacing
+            } else {
+                BLOCK_SPACING
+            }
+        };
+        if self.spatial_hash.has_overlap(
+            &pos,
+            radius,
+            &self.positions,
+            &self.radii,
+            &self.pbc,
+            spacing,
+        ) {
             return None;
         }
         let mut vel = prepared.velocity_base;

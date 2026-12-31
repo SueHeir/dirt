@@ -19,6 +19,10 @@ particle insertion for Discrete Element Method (DEM) simulations on the SOIL sub
 - **`DemAtomInsertPlugin`** — Particle insertion from `[[particles.insert]]`: random
   placement (with overlap checking), rate-based trickle insertion, or file-based loading
   (CSV, LAMMPS dump, LAMMPS data).
+  Randomly placed particles of one block are at least 1.1 contact distances apart. Blocks at
+  the start keep 0.999 contact distances from each other, so two blocks can press a pair
+  together on purpose; rate blocks of one step keep 1.1. Particles from files, and those
+  already present when a later stage or a rate block inserts, are not checked.
 - **`RadiusSpec`** — Fixed radius or statistical distribution (uniform, gaussian, lognormal,
   discrete).
 

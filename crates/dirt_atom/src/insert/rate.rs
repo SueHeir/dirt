@@ -147,7 +147,7 @@ pub fn dem_rate_insert(
 
         let candidates = match &mut candidates {
             Some(candidates) => {
-                candidates.restart(prepared, stream_seed);
+                candidates.restart(prepared, stream_seed, BLOCK_SPACING);
                 candidates
             }
             none => none.insert(CandidateGenerator::new(

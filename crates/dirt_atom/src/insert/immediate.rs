@@ -204,6 +204,8 @@ pub fn dem_insert_atoms(
             // (No all_reduce_max in the backend, so reduce -max with min and negate.)
             let local_max_tag = atom.get_max_tag() as f64;
             let mut max_tag = (-comm.all_reduce_min_f64(-local_max_tag)) as u32;
+            // One overlap check for all random blocks.
+            let mut candidates: Option<CandidateGenerator> = None;
 
             for insert in inserts {
                 if insert.source == "file" {
@@ -271,8 +273,18 @@ pub fn dem_insert_atoms(
                             material_table.poisson_ratio[prepared.mat_idx as usize]
                         );
                     }
-                    let mut candidates =
-                        CandidateGenerator::new(&prepared, &domain, prepared.seed, count as usize);
+                    let candidates = match &mut candidates {
+                        Some(candidates) => {
+                            candidates.restart(&prepared, prepared.seed, START_SPACING);
+                            candidates
+                        }
+                        none => none.insert(CandidateGenerator::new(
+                            &prepared,
+                            &domain,
+                            prepared.seed,
+                            count as usize,
+                        )),
+                    };
 
                     let mut inserted = 0u32;
                     let mut attempts = 0u64;
