@@ -326,3 +326,18 @@ fn a_resumed_run_does_not_take_longer_steps_than_its_checkpoint() {
     assert_eq!(end.dt, first.dt, "{end:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_step_above_one_unit_of_time_is_not_taken_for_a_checkpoint() {
+    let end = run(
+        1,
+        8.0e4,
+        1.0e3,
+        "",
+        PLAIN,
+        &sphere(5.0e3, 1.0e4, 4.0e4, 0.0),
+    );
+    let expected = 0.15 * RAYLEIGH * 5.0e3;
+    assert!((end.dt / expected - 1.0).abs() < 1.0e-12, "{end:?}");
+    assert!(!end.text.contains("checkpoint"), "{end:?}");
+}

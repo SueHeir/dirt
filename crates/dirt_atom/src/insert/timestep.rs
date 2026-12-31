@@ -169,8 +169,7 @@ pub(super) fn calculate_delta_time(
         add(&mut later, material, radius, prepared.density);
     }
 
-    // Without a checkpoint this is the initial value of 1 s, which never limits the step.
-    let saved = if index == 0 && atoms.nlocal() > 0 {
+    let saved = if index == 0 && dem.was_loaded() {
         atoms.dt
     } else {
         f64::INFINITY

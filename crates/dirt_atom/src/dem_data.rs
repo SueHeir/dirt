@@ -29,6 +29,11 @@ impl DemAtom {
         self.record.outgoing.clear();
     }
 
+    /// Whether rows have come from a checkpoint or another rank.
+    pub(crate) fn was_loaded(&self) -> bool {
+        self.record.loaded.is_some()
+    }
+
     /// Takes the record of a loaded checkpoint; `None` if no row was loaded.
     pub(crate) fn take_loaded_record(&mut self) -> Option<Vec<f64>> {
         self.record.loaded.take()
