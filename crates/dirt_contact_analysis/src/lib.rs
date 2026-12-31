@@ -64,10 +64,11 @@
 //!
 //! - **Coordination number.** When `newton`, the pair is seen once, so both
 //!   endpoints are incremented in that single visit — `coordination[i] += 1` and
-//!   `coordination[j] += 1` (the latter only when `j < nlocal`, since a ghost
-//!   *j* is owned by another rank and will be counted there). When `!newton`,
-//!   the pair is seen twice, so only the *i* endpoint is incremented per visit;
-//!   across the two visits each particle still ends up with the right count.
+//!   `coordination[j] += 1`. A ghost *j* stands for a particle on another rank or
+//!   across a periodic face; reverse communication adds its count to that particle.
+//!   When `!newton`, the pair is seen twice, so only the *i* endpoint is
+//!   incremented per visit; across the two visits each particle still ends up
+//!   with the right count.
 //! - **Fabric tensor.** Each contact's `n ⊗ n` outer product must contribute
 //!   once. When `newton` the pair is visited once, so it is added at full weight
 //!   (`vs = 1.0`); when `!newton` it is visited twice, so each visit adds half
@@ -113,7 +114,7 @@ use dirt_schedule::{CONTACT_ANALYSIS, CONTACT_FORCE};
 use soil_core::Neighbor;
 use soil_core::{
     register_atom_data, Atom, CommResource, Config, Input, Optional, ParticleSimScheduleSet,
-    ParticlesWith, Read, RunState, Write as ParticleWrite,
+    ParticlesWith, Read, RunState, Write as ParticleWrite, REVERSE_SEND_FORCE,
 };
 use soil_print::{DumpRegistry, Thermo};
 
@@ -202,14 +203,14 @@ fn missing_dump_registry_diagnostic() -> String {
 ///
 /// Currently holds the coordination number for each atom.  The `#[zero]`
 /// attribute ensures values are reset to 0 at the start of each force
-/// computation, and `#[forward]` marks the field for ghost-atom communication.
+/// computation, and `#[reverse]` adds the counts of ghosts to their owners.
 #[derive(AtomData)]
 pub struct ContactAnalysis {
     /// Number of active contacts per atom.
     ///
     /// Stored as `f64` for compatibility with thermo averaging and the dump
     /// scalar interface (both expect `Vec<f64>`).
-    #[forward]
+    #[reverse]
     #[zero]
     pub coordination: Vec<f64>,
 }
@@ -369,7 +370,9 @@ file_prefix = "contact""#,
 
             // Push coordination stats to thermo
             app.add_update_system(
-                push_coordination_to_thermo.after(CONTACT_ANALYSIS),
+                push_coordination_to_thermo
+                    .after(CONTACT_ANALYSIS)
+                    .after(REVERSE_SEND_FORCE),
                 ParticleSimScheduleSet::PostForce,
             );
         }
@@ -385,7 +388,9 @@ file_prefix = "contact""#,
         // Coordination + contact record collection + fabric tensor accumulation
         // (PostForce, after contact forces — single neighbor traversal)
         app.add_update_system(
-            compute_contact_analysis.label(CONTACT_ANALYSIS),
+            compute_contact_analysis
+                .label(CONTACT_ANALYSIS)
+                .before(REVERSE_SEND_FORCE),
             ParticleSimScheduleSet::PostForce,
         );
 
@@ -500,7 +505,7 @@ fn compute_contact_analysis(
             // Increment coordination for both atoms (newton on) or just i (newton off)
             if let Some(ref mut ca) = ca {
                 ca.coordination[i] += 1.0;
-                if newton && j < nlocal {
+                if newton {
                     ca.coordination[j] += 1.0;
                 }
             }
@@ -603,7 +608,7 @@ fn push_coordination_to_thermo(
         } else {
             0.0
         };
-        let global_atoms = atoms.natoms() as f64;
+        let global_atoms = comm.all_reduce_sum_f64(nlocal as f64);
         let avg = if global_atoms > 0.0 {
             global_sum / global_atoms
         } else {

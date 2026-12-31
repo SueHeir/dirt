@@ -118,6 +118,10 @@ path = "examples/run/auto_timestep.rs"
 name = "coordination"
 path = "examples/contact_analysis_demo/coordination.rs"
 
+[[test]]
+name = "coordination_ranks"
+path = "examples/contact_analysis_demo/coordination_ranks.rs"
+
 [[example]]
 name = "run"
 path = "examples/run/main.rs"
