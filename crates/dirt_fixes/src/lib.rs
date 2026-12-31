@@ -45,7 +45,7 @@ use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
 use serde::Deserialize;
 
-use dirt_atom::CentralForce;
+use dirt_atom::{CentralForce, RateInsertState, TimestepLimits};
 use dirt_schedule::{ADD_FORCE, SET_FORCE};
 use soil_core::{
     group_includes, Accum, Atom, CommResource, Config, GroupDef, GroupRegistry, Optional,
@@ -420,6 +420,7 @@ impl Plugin for FixesPlugin {
             app.add_update_system(apply_freeze, ParticleSimScheduleSet::PostForce);
         }
         if has_viscous {
+            app.add_setup_system(limit_timestep_for_viscous, ScheduleSetupSet::PostSetup);
             app.add_update_system(apply_viscous, ParticleSimScheduleSet::PostForce);
         }
         if has_cundall {
@@ -768,6 +769,34 @@ fn apply_move_linear_post(
             }
         }
     }
+}
+
+/// Limits the automatic timestep to a fifth of the stability limit `2 m / γ` of viscous damping.
+///
+/// This covers every particle, because later ones may join the damped group.
+fn limit_timestep_for_viscous(
+    comm: Res<CommResource>,
+    mut atoms: ResMut<Atom>,
+    registry: Res<FixesRegistry>,
+    rate: Option<Res<RateInsertState>>,
+    scheduler: Option<Res<SchedulerManager>>,
+    limits: Option<ResMut<TimestepLimits>>,
+) {
+    let (Some(mut limits), Some(scheduler)) = (limits, scheduler) else {
+        return;
+    };
+    let masses = atoms.mass[..atoms.nlocal() as usize].iter();
+    let later = rate.map_or(f64::INFINITY, |rate| rate.lightest_particle());
+    let lightest = masses.fold(later, |lightest, &mass| lightest.min(mass as f64));
+    let gamma: f64 = registry.viscous.iter().map(|def| def.gamma.max(0.0)).sum();
+    let timestep = 0.4 * lightest / gamma;
+    limits.limit(
+        &comm,
+        &mut atoms,
+        scheduler.index,
+        "viscous damping",
+        timestep,
+    );
 }
 
 /// Applies velocity-proportional viscous damping: **F**_damp = −γ **v**.

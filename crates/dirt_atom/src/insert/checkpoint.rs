@@ -76,7 +76,10 @@ fn count_by_schedule(config: &InsertConfig, steps: usize) -> u32 {
 fn warn_about_twins(entries: &[RateInsertEntry]) {
     for (n, entry) in entries.iter().enumerate() {
         let key = block_key(&entry.config);
-        if let Some(twin) = entries[..n].iter().position(|e| block_key(&e.config) == key) {
+        if let Some(twin) = entries[..n]
+            .iter()
+            .position(|e| block_key(&e.config) == key)
+        {
             eprintln!(
                 "WARNING: rate blocks {} and {} have the same material, radius, density, region, \
                  velocity, seed and rate_start. A restart tells them apart by their order, so keep \

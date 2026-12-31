@@ -11,36 +11,50 @@ const UNKNOWN_TIMESTEP: f64 = 0.15e-3;
 /// Contacts that one particle can press against at the same time in a dense packing.
 const HOOKE_CONTACTS: f64 = 6.0;
 
-/// Lets plugins lower the automatic timestep of a stage once their stiffness is known.
+/// Lets plugins limit the automatic timestep of a stage, before or after it is set.
 #[derive(Default)]
 pub struct TimestepLimits {
-    /// Whether the stage has an automatic timestep; `None` until it is set.
-    automatic: Option<bool>,
+    /// The last stage whose timestep is set, and whether it is automatic.
+    set: Option<(usize, bool)>,
+    /// Limits for a stage whose timestep is not set yet.
+    early: Vec<(usize, &'static str, f64)>,
 }
 
 impl TimestepLimits {
-    /// Lowers an automatic timestep to the smallest `timestep` of any rank, and names the `cause`.
+    /// Limits an automatic timestep to the smallest `timestep` of any rank, and names the `cause`.
     ///
-    /// Every rank must call this in the same setup systems, after [`DemAtomInsertPlugin`]'s own.
-    pub fn lower(&self, comm: &CommResource, atoms: &mut Atom, cause: &str, timestep: f64) {
+    /// Every rank must call this in the same setup systems of `stage`.
+    pub fn limit(
+        &mut self,
+        comm: &CommResource,
+        atoms: &mut Atom,
+        stage: usize,
+        cause: &'static str,
+        timestep: f64,
+    ) {
         let timestep = comm.all_reduce_min_f64(timestep);
-        if timestep == f64::INFINITY || self.automatic == Some(false) {
-            return;
-        }
-        if self.automatic.is_none() {
-            if comm.rank() == 0 {
-                eprintln!(
-                    "WARNING: the automatic timestep does not cover {cause}, because their plugin \
-                     was added before DemAtomInsertPlugin."
-                );
+        match self.set {
+            Some((set, automatic)) if set == stage => {
+                if automatic && timestep < atoms.dt {
+                    atoms.dt = timestep;
+                    if comm.rank() == 0 {
+                        println!("Timestep limited by {cause}");
+                        println!("Using {timestep} for delta time");
+                    }
+                }
             }
-        } else if timestep < atoms.dt {
-            atoms.dt = timestep;
-            if comm.rank() == 0 {
-                println!("Timestep limited by {cause}");
-                println!("Using {timestep} for delta time");
-            }
+            _ => self.early.push((stage, cause, timestep)),
         }
+    }
+
+    /// Marks the timestep of `stage` as set and returns the limits that came before.
+    fn set(&mut self, stage: usize, automatic: bool) -> Vec<(&'static str, f64)> {
+        self.set = Some((stage, automatic));
+        let early = std::mem::take(&mut self.early).into_iter();
+        let current = early.filter(|&(limited, ..)| limited == stage);
+        current
+            .map(|(_, cause, timestep)| (cause, timestep))
+            .collect()
     }
 }
 
@@ -111,7 +125,7 @@ fn contact_timesteps(
 /// - a fifth of the stability limit of Hooke contacts, and of rolling and twisting springs,
 /// - the step of the checkpoint, in the first stage of a resumed run.
 ///
-/// Plugins with other springs, such as bonds, lower it afterwards through [`TimestepLimits`].
+/// Plugins with other springs or dampers, such as bonds, limit it through [`TimestepLimits`].
 /// It does not know the speed of impacts, or forces from outside DIRT.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn calculate_delta_time(
@@ -127,7 +141,7 @@ pub(super) fn calculate_delta_time(
     // If the current stage specifies an explicit dt, use it directly.
     let index = scheduler_manager.index;
     let config_dt = run_config.current_stage(index).dt;
-    plugin_limits.automatic = Some(config_dt <= 0.0);
+    let early = plugin_limits.set(index, config_dt <= 0.0);
     if config_dt > 0.0 {
         atoms.dt = config_dt;
         if comm.rank() == 0 {
@@ -174,13 +188,14 @@ pub(super) fn calculate_delta_time(
     } else {
         f64::INFINITY
     };
-    let mut limits = [
+    let mut limits = vec![
         ("the Rayleigh time", rayleigh * RAYLEIGH_FRACTION),
         ("particles of a rate block", later * RAYLEIGH_FRACTION),
         ("Hooke contact stiffness", contacts[0]),
         ("rolling or twisting resistance", contacts[1]),
         ("the step of the checkpoint", saved),
     ];
+    limits.extend(early);
     for (_, timestep) in &mut limits {
         *timestep = comm.all_reduce_min_f64(*timestep);
     }

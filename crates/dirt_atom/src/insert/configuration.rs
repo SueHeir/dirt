@@ -280,6 +280,18 @@ pub struct RateInsertState {
     pub(super) step_offset: usize,
 }
 
+impl RateInsertState {
+    /// Mass of the lightest particle that a block can add, or infinity without a block.
+    pub fn lightest_particle(&self) -> f64 {
+        let masses = self.entries.iter().map(|entry| {
+            let prepared = &entry.prepared;
+            let radius = prepared.radius.smallest().unwrap_or_else(|mean| mean);
+            prepared.density * 4.0 / 3.0 * PI * radius.powi(3)
+        });
+        masses.fold(f64::INFINITY, f64::min)
+    }
+}
+
 impl Default for RateInsertState {
     fn default() -> Self {
         RateInsertState {

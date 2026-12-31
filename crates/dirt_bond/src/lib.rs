@@ -215,8 +215,7 @@ use serde::Deserialize;
 
 use dirt_atom::{spring_timestep, DemAtom, TimestepLimits};
 use dirt_schedule::{
-    AUTO_BOND, BOND_BREAKAGE_INIT, BOND_FORCE, BOND_GHOST_CUTOFF,
-    BOND_PLASTICITY_INIT, LOAD_BONDS,
+    AUTO_BOND, BOND_BREAKAGE_INIT, BOND_FORCE, BOND_GHOST_CUTOFF, BOND_PLASTICITY_INIT, LOAD_BONDS,
 };
 use soil_core::{
     Atom, AtomData, BondEntry, BondStore, CommResource, Config, Domain, Neighbor, Optional,
@@ -1472,9 +1471,10 @@ fn limit_timestep_for_bonds(
     mut atoms: ResMut<Atom>,
     particles: ParticlesWith<'_, (Read<DemAtom>, Read<BondStore>)>,
     config: Res<BondConfig>,
-    limits: Option<Res<TimestepLimits>>,
+    scheduler: Option<Res<SchedulerManager>>,
+    limits: Option<ResMut<TimestepLimits>>,
 ) {
-    let Some(limits) = limits else {
+    let (Some(mut limits), Some(scheduler)) = (limits, scheduler) else {
         return;
     };
     let mut timestep = f64::INFINITY;
@@ -1513,7 +1513,7 @@ fn limit_timestep_for_bonds(
                 .min(0.4 / bond_rate(damping, mass, inertia));
         }
     });
-    limits.lower(&comm, &mut atoms, "bonds", timestep);
+    limits.limit(&comm, &mut atoms, scheduler.index, "bonds", timestep);
 }
 
 /// Refuses bonds without reverse communication, which returns bond forces from ghosts.

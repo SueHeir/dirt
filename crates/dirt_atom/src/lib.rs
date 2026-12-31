@@ -37,13 +37,15 @@
 //! - 15% of the Rayleigh time of the smallest particle that is present or that a `rate` block
 //!   can add;
 //! - a fifth of the stability limit of Hooke contacts (six per particle, stiffest registered
-//!   material, so walls are included), of rolling and twisting springs, and of bonds;
+//!   material, so walls are included), of rolling and twisting springs, of bonds, and of
+//!   `[[viscous]]` damping;
 //! - in the first stage of a resumed run, the step of the checkpoint.
 //!
-//! A warning says when a limit cannot be known: no particle exists yet, or a Gaussian `rate`
-//! radius reaches zero. The step does not know the speed of impacts or forces from your own
-//! systems. Set `dt` for fast impacts between soft particles: 5 cm spheres of 10 MPa that hit
-//! at 20 m/s gain 12% energy at the automatic step.
+//! A warning says when a limit cannot be known: no particle exists yet, or a Gaussian `rate` radius
+//! reaches zero. The step does not know forces from your own systems, or the speed of impacts. Set
+//! `dt` for soft adhesive particles below about 0.1 mm, whose adhesion it does not resolve, and for
+//! fast impacts between soft particles: a pair of 5 cm spheres of 10 MPa gains up to 6% energy at a
+//! closing speed of 20 m/s and 12% at 30 m/s.
 //!
 //! ## Restart
 //!

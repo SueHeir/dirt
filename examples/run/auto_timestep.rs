@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CASE: &str = "AUTO_TIMESTEP_CONFIG";
 const OUTPUT: &str = "AUTO_TIMESTEP_OUTPUT";
+/// Lets the child add the bond plugin before the one that sets the timestep.
+const BONDS_EARLY: &str = "AUTO_TIMESTEP_BONDS_EARLY";
 /// Rayleigh time of a sphere of radius 1 m of the test material, in seconds.
 const RAYLEIGH: f64 = std::f64::consts::PI / 0.91738 / 40.0;
 
@@ -69,6 +71,16 @@ poisson_ratio = 0.25
 
 /// Runs `config` for `time` in a new process for each rank.
 fn execute(restart: Option<&Path>, ranks: usize, time: f64, config: &str) -> End {
+    execute_in_order(restart, ranks, time, config, false)
+}
+
+fn execute_in_order(
+    restart: Option<&Path>,
+    ranks: usize,
+    time: f64,
+    config: &str,
+    bonds_early: bool,
+) -> End {
     let exe = std::env::current_exe().expect("test executable path");
     let mut command = Command::new(if ranks == 1 {
         exe.as_os_str()
@@ -89,6 +101,7 @@ fn execute(restart: Option<&Path>, ranks: usize, time: f64, config: &str) -> End
         .env(CASE, config)
         .env(OUTPUT, &dir)
         .env("AUTO_TIMESTEP_TIME", time.to_string())
+        .envs(bonds_early.then_some((BONDS_EARLY, "1")))
         .output()
         .expect("start the child simulation");
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
@@ -126,10 +139,19 @@ fn child() {
         filename: String::new(),
         output_dir: std::env::var(OUTPUT).ok(),
     });
-    app.add_plugins(CorePlugins)
-        .add_plugins(GranularDefaultPlugins)
-        .add_plugins(ClumpPlugin)
-        .add_plugins(DemBondPlugin);
+    app.add_plugins(CorePlugins);
+    if std::env::var(BONDS_EARLY).is_ok() {
+        app.add_plugins(DemAtomPlugin)
+            .add_plugins(DemBondPlugin)
+            .add_plugins(DemAtomInsertPlugin)
+            .add_plugins(VelocityVerletPlugin::new())
+            .add_plugins(HertzMindlinContactPlugin)
+            .add_plugins(RotationalDynamicsPlugin);
+    } else {
+        app.add_plugins(GranularDefaultPlugins)
+            .add_plugins(DemBondPlugin);
+    }
+    app.add_plugins(ClumpPlugin).add_plugins(FixesPlugin);
     app.add_update_system(
         |atoms: Res<Atom>,
          comm: Res<CommResource>,
@@ -391,4 +413,84 @@ region = {{ type = "block", min = [0.1, 0.1, 0.1], max = [0.9, 0.9, 0.5] }}
     let end = execute(None, 1, 0.6, &config);
     // A fall from the top of the region ends at 3.1 m/s.
     assert!(end.particles == 101 && end.speed < 3.2, "{end:?}");
+}
+
+#[test]
+fn bonds_limit_the_step_in_any_plugin_order_and_every_stage() {
+    let chain: String = (0..8)
+        .map(|n| {
+            let speed = 0.01 * [1.0, -1.0][n % 2];
+            sphere(0.05, 0.2 + 0.1 * n as f64, 0.6, speed)
+        })
+        .collect();
+    let config = |first_stage: &str| {
+        format!(
+            r#"
+[domain]
+x_high = 1.2
+y_high = 1.2
+z_high = 1.2
+
+[neighbor]
+bin_size = 0.12
+
+[[dem.materials]]
+name = "soft"
+youngs_mod = 1.0e7
+poisson_ratio = 0.25
+{PLAIN}
+{chain}
+[bonds]
+auto_bond = true
+bond_tolerance = 1.01
+youngs_modulus = 1.0e8
+shear_modulus = 4.0e7
+{first_stage}
+"#
+        )
+    };
+    let usual = execute(None, 1, 0.2, &config(""));
+    for first_stage in [
+        "",
+        "[[run]]\nsteps = 3\n",
+        "[[run]]\nsteps = 3\ndt = 1.0e-6\n",
+    ] {
+        let end = execute_in_order(None, 1, 0.2, &config(first_stage), true);
+        assert_eq!(end.dt, usual.dt, "{first_stage}: {end:?}");
+        assert!(end.particles == 8 && end.speed < 0.05, "{end:?}");
+    }
+}
+
+#[test]
+fn viscous_damping_limits_the_step() {
+    let viscous = "\n[[viscous]]\ngroup = \"all\"\ngamma = 5000.0\n";
+    let resting = sphere(0.05, 0.4, 0.4, 0.5) + viscous;
+    for &ranks in RANKS {
+        let end = run(ranks, 0.8, 0.1, "", PLAIN, &resting);
+        assert!(end.particles == 1 && end.speed < 0.5, "{ranks}: {end:?}");
+        assert!(end.text.contains("limited by viscous damping"), "{end:?}");
+    }
+    // The small particles that a rate block adds later are damped as well.
+    let later = r#"
+[[particles.insert]]
+material = "soft"
+radius = 0.005
+density = 2500.0
+velocity = 0.5
+rate = 5
+rate_interval = 20
+rate_limit = 20
+region = { type = "block", min = [0.02, 0.02, 0.02], max = [0.78, 0.3, 0.78] }
+"#;
+    let viscous = viscous.replace("5000.0", "50.0");
+    let end = run(
+        1,
+        0.8,
+        0.05,
+        "",
+        PLAIN,
+        &(sphere(0.05, 0.4, 0.4, 0.0) + later + &viscous),
+    );
+    assert!(end.particles == 21 && end.speed < 1.0, "{end:?}");
+    assert!(end.text.contains("limited by viscous damping"), "{end:?}");
 }
