@@ -1189,11 +1189,11 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 ## `bench_lammps_head_to_head` — Live LAMMPS `GRANULAR`/`RIGID`/`BPM` Parity & MPI Strong Scaling
 
 This benchmark runs DIRT directly head-to-head against the local LAMMPS binary
-(`/home/suehr/.local/bin/lmp`, **22 Jul 2025 - Update 4**, with `GRANULAR`,
+(`~/.local/bin/lmp`, **22 Jul 2025 - Update 4**, with `GRANULAR`,
 `RIGID`, and `BPM` packages) from **identical generated initial states** across
 three canonical multi-particle cases, gating both physics parity and
 atom-steps/sec + MPI strong scaling (1, 2, 4, 8 ranks, median of 3 repetitions
-on `elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
+on `linux-x86_64`, AMD Ryzen 9 9955HX 16-core, OpenMPI 5.0.10):
 
 1. **Hertzian granular pour/packing (`granular_pour`, `GRANULAR`):** 1,000
    glass spheres (`R = 2 mm`, `E = 50 MPa`, `e = 0.5`, `μ = 0.3`) pouring under

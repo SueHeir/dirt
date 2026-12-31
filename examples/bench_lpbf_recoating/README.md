@@ -115,11 +115,11 @@ uv run --with numpy --with matplotlib python3 examples/bench_lpbf_recoating/swee
 `--no-default-features --features precision-double`.
 
 - All cases except `nist_pst_40um` ran as separate `mac-run` jobs on the Mac
-  minis (mini-1 and mini-2, aarch64-apple-darwin), each in its own scratch
+  minis (macos-arm64-a and macos-arm64-b, aarch64-apple-darwin), each in its own scratch
   directory, because concurrent `mac-run` syncs share one remote tree with
   `rsync --delete`.
 - `nist_pst_40um` waited about 70 minutes for a Mac slot and was then run on
-  elizabeth-hpc (x86_64-linux, local `build` queue). It took 797 s of wall
+  linux-x86_64 (x86_64-linux, local `build` queue). It took 797 s of wall
   time there.
 - `sweep.py graph` was then run locally on the pulled snapshots.
 

@@ -49,7 +49,7 @@ python3 examples/bench_mankoc_silo/sweep.py run        # build + run all R cases
 python3 examples/bench_mankoc_silo/sweep.py graph      # fit, validate, plot
 ```
 
-## Latest Full-Sweep Results (`elizabeth-hpc`, `x86_64`)
+## Latest Full-Sweep Results (`linux-x86_64`, `x86_64`)
 
 - **Status:** **PASS (7/7 gates)** across `R = 1.5..100` (13 cases: 11 resolved flow `R = 2.5..100`, 2 jam-dominated `R = 1.5, 2.0`).
 - **Asymptotic Beverloo exponent (`R >= 10`):** `n = 1.5487` (target `1.50 ± 0.15`), `R² = 0.999980`.

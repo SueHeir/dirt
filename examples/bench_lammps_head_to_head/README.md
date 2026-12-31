@@ -1,6 +1,6 @@
 # `bench_lammps_head_to_head` — Live DIRT vs LAMMPS (`GRANULAR` / `RIGID` / `BPM`) Parity & MPI Strong Scaling
 
-**Evidence tier:** Cross-code (live execution of DIRT against local LAMMPS **22 Jul 2025 - Update 4**, `/home/suehr/.local/bin/lmp`, compiled with `GRANULAR`, `RIGID`, and `BPM` packages, OpenMPI 5.0.10) + analytical stiffness anchor on Case 3.
+**Evidence tier:** Cross-code (live execution of DIRT against local LAMMPS **22 Jul 2025 - Update 4**, `~/.local/bin/lmp`, compiled with `GRANULAR`, `RIGID`, and `BPM` packages, OpenMPI 5.0.10) + analytical stiffness anchor on Case 3.
 
 Both solvers start from the **exact same generated initial state** (positions, velocities, radii, rigid-clump COMs/orientations, and bond topology), use identical contact/rigid/bond equations, identical timestep `dt`, identical neighbor rebuild cadence, and identical MPI processor grids `(px, py, pz)`.
 
@@ -12,7 +12,7 @@ Both solvers start from the **exact same generated initial state** (positions, v
 | **2. `rotating_drum`** | `RIGID` + `GRANULAR` (`fix rigid/small molecule` + rotating `wall/gran/region`) vs `ClumpPlugin` + rotating cylinder wall | 300 touching 2-sphere rigid dimers (600 sub-spheres, `R = 2 mm`, `μ = 0.5`) in a drum (`R_drum = 50 mm`, `Ω = 3 rad/s`, `250,000` steps = `2.5 s`, `dt = 1e-5 s`; steady-state avalanching window `t ≥ 1.2 s`) | 4,000 rigid dimers (8,000 sub-spheres) × 3,000 steps (`24.0M` atom-steps), `(1, 1, pz)` along periodic drum axis |
 | **3. `bpm_tension`** | `BPM` (`bond_style bpm/spring smooth no`) vs `DemBondPlugin` (`axial_strain` breakage) | 21×6×6 3D bonded bar (756 atoms, 1,980 bonds, `K_n = 1e6 N/m`, `γ_n = 2 N·s/m`, `ε_c = 0.01`, `v_pull = 0.25 m/s`, `12,000` steps, `dt = 2e-7 s`) | 80×12×12 bar (11,520 atoms, 32,496 bonds) × 4,000 steps (`46.1M` atom-steps), `(px, py, 1)` |
 
-## Physics Parity Results (`elizabeth-hpc`)
+## Physics Parity Results (`linux-x86_64`)
 
 All three canonical cases **PASS** every declared gate:
 
@@ -44,7 +44,7 @@ difference of `0.02° ± 0.08°`; with the old damping it was `0.12° ± 0.11°`
 ![Case 2: Rotating Drum Rigid Clumps](plots/case2_rotating_drum.png)
 ![Case 3: BPM Uniaxial Tension and Breakage](plots/case3_bpm_tension.png)
 
-## Throughput & MPI Strong Scaling (`elizabeth-hpc`, AMD Ryzen 9 9955HX 16-core, median of 3 reps)
+## Throughput & MPI Strong Scaling (`linux-x86_64`, AMD Ryzen 9 9955HX 16-core, median of 3 reps)
 
 | Case | Ranks | DIRT (M atom-steps/s) | LAMMPS (M atom-steps/s) | DIRT / LAMMPS | DIRT Speedup | LAMMPS Speedup |
 |---|---:|---:|---:|---:|---:|---:|

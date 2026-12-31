@@ -3,7 +3,7 @@
 LAMMPS GRANULAR / RIGID / BPM live head-to-head parity & MPI strong-scaling harness.
 
 Compares DIRT (`bench_lammps_head_to_head`) directly against local LAMMPS
-(`/home/suehr/.local/bin/lmp`) on three identical canonical cases:
+(`~/.local/bin/lmp`) on three identical canonical cases:
 
   1. granular_pour — Hertz–Tsuji–Mindlin granular pour & packing under gravity
   2. rotating_drum — Rotating cylindrical drum with multi-sphere rigid clumps
@@ -28,6 +28,7 @@ import csv
 import json
 import math
 import os
+import platform
 import random
 import re
 import socket
@@ -45,7 +46,7 @@ DIRT_BIN = os.environ.get(
     "H2H_DIRT_BIN",
     os.path.join(REPO_ROOT, "target", "release", "examples", "bench_lammps_head_to_head"),
 )
-LMP_BIN = os.environ.get("H2H_LMP_BIN", "/home/suehr/.local/bin/lmp")
+LMP_BIN = os.environ.get("H2H_LMP_BIN", os.path.expanduser("~/.local/bin/lmp"))
 MPI_RANKS = [int(x) for x in os.environ.get("H2H_RANKS", "1,2,4,8").split(",")]
 SCALING_REPS = int(os.environ.get("H2H_REPS", "1"))
 
@@ -1095,7 +1096,7 @@ def evaluate_and_plot():
                 "dirt_speedup": [round(float(x), 2) for x in spd_d],
                 "lammps_speedup": [round(float(x), 2) for x in spd_l],
             }
-        fig.suptitle(f"DIRT vs LAMMPS Head-to-Head Throughput & MPI Strong Scaling ({socket.gethostname()})", fontsize=12)
+        fig.suptitle(f"DIRT vs LAMMPS Head-to-Head Throughput & MPI Strong Scaling ({platform.system().lower()}-{platform.machine()})", fontsize=12)
         fig.tight_layout()
         fig.savefig(os.path.join(PLOT_DIR, "mpi_strong_scaling.png"), dpi=150)
         plt.close(fig)

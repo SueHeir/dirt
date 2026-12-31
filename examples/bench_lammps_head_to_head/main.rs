@@ -1,7 +1,7 @@
 //! LAMMPS GRANULAR / RIGID / BPM live head-to-head parity & MPI scaling benchmark.
 //!
 //! Single unified DIRT binary supporting all three canonical head-to-head cases
-//! against local LAMMPS (`/home/suehr/.local/bin/lmp`):
+//! against local LAMMPS (`~/.local/bin/lmp`):
 //!
 //! 1. `granular_pour` — Hertz–Tsuji–Mindlin granular pour and packing under gravity
 //!    (`GranularDefaultPlugins` + `GravityPlugin` + `WallPlugin`).
