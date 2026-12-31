@@ -28,6 +28,7 @@ pub(super) fn try_sample_insertion_point(
 /// Periodic boundary info for minimum-image overlap checks during insertion.
 pub(super) struct PeriodicBox {
     pub(super) is_periodic: [bool; 3],
+    pub(super) box_low: [f64; 3],
     pub(super) box_size: [f64; 3],
 }
 
@@ -35,8 +36,30 @@ impl PeriodicBox {
     pub(super) fn from_domain(domain: &Domain) -> Self {
         PeriodicBox {
             is_periodic: domain.periodic_flags(),
+            box_low: domain.boundaries_low,
             box_size: domain.size,
         }
+    }
+
+    /// Images of `pos` through the periodic faces that lie at most `reach` outside the box.
+    fn images(&self, pos: &[f64; 3], reach: f64) -> impl Iterator<Item = [f64; 3]> {
+        let mut images = vec![*pos];
+        for d in 0..3 {
+            for i in 0..images.len() * usize::from(self.is_periodic[d]) {
+                let from_low = images[i][d] - self.box_low[d];
+                for (near, shift) in [
+                    (from_low <= reach, self.box_size[d]),
+                    (self.box_size[d] - from_low <= reach, -self.box_size[d]),
+                ] {
+                    if near {
+                        let mut image = images[i];
+                        image[d] += shift;
+                        images.push(image);
+                    }
+                }
+            }
+        }
+        images.into_iter().skip(1)
     }
 
     /// Compute minimum-image squared distance between two positions.
@@ -98,7 +121,8 @@ impl SpatialHash {
 
     /// Whether a particle at `pos` is too close to one of `positions`.
     ///
-    /// `spacing(i)` is the smallest distance to particle `i`, in contact distances.
+    /// `spacing(i)` is the smallest distance to particle `i`, in contact distances. Across a
+    /// periodic face of a large box, contact is enough.
     pub(super) fn has_overlap(
         &self,
         pos: &[f64; 3],
@@ -117,6 +141,10 @@ impl SpatialHash {
             .any(|d| pbc.is_periodic[d] && pbc.box_size[d] < 3.0 * self.cell_size + 2.2 * radius);
         self.near(pos).any(|idx| too_close(idx, spacing(idx)))
             || (small_box && (0..positions.len()).any(|idx| too_close(idx, spacing(idx))))
+            || pbc.images(pos, self.cell_size).any(|image| {
+                let mut near = self.near(&image);
+                near.any(|idx| too_close(idx, spacing(idx).min(1.0)))
+            })
     }
 }
 

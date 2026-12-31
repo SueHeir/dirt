@@ -757,6 +757,7 @@ fn bounded_sampling_draws_a_candidate_and_exhaustion_rejects_one() {
 fn no_pbc() -> PeriodicBox {
     PeriodicBox {
         is_periodic: [false; 3],
+        box_low: [0.0; 3],
         box_size: [1.0; 3],
     }
 }
@@ -819,6 +820,7 @@ fn spatial_hash_periodic_overlap() {
     // Particles near opposite edges of a periodic box should overlap
     let pbc = PeriodicBox {
         is_periodic: [false, true, false],
+        box_low: [0.0; 3],
         box_size: [1.0, 0.1, 1.0],
     };
     let mut hash = SpatialHash::new(0.05);

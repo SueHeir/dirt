@@ -173,6 +173,11 @@ fn blocks_with_one_region_and_seed_do_not_overlap() {
 }
 
 #[test]
+fn a_block_does_not_overlap_itself_across_periodic_faces() {
+    assert_no_overlap(&block(2500, 0.001, [0.0, BOX]), 2500, 1.0 - 1.0e-6);
+}
+
+#[test]
 fn blocks_apart_from_faces_and_other_blocks_keep_their_particles() {
     let first = block(100, 0.001, [0.002, 0.019]);
     let second = block(100, 0.001, [0.021, 0.038]);

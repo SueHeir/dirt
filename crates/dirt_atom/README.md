@@ -21,7 +21,8 @@ particle insertion for Discrete Element Method (DEM) simulations on the SOIL sub
   (CSV, LAMMPS dump, LAMMPS data).
   Randomly placed particles of one block are at least 1.1 contact distances apart. Blocks at
   the start keep 0.999 contact distances from each other, so two blocks can press a pair
-  together on purpose; rate blocks of one step keep 1.1. Particles from files, and those
+  together on purpose; rate blocks of one step keep 1.1. Across periodic faces particles
+  do not overlap, but may be closer than 1.1. Particles from files, and those
   already present when a later stage or a rate block inserts, are not checked.
 - **`RadiusSpec`** — Fixed radius or statistical distribution (uniform, gaussian, lognormal,
   discrete).
