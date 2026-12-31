@@ -828,7 +828,8 @@ the DIRT and LAMMPS initial columns were not matched.
 ![Runout scaling](bench_column_collapse/plots/runout_scaling.png)
 
 *Diagnostic only. Points are now placed at the aspect ratio computed from the
-particle count actually present, not the requested case label. The separation
+particle count actually present and an assumed packing of 0.60, not the requested case
+label. The measured columns were 10–17% taller than that. The separation
 between the two solvers mostly reflects different initial columns rather than a
 validated difference in collapse physics. Latest run: FAIL, every DIRT case is 29–38%
 short of its requested aspect.*

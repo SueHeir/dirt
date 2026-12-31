@@ -84,6 +84,37 @@ or a finite-size law. The harness now computes the aspect ratio from the actual
 particle count, plots that value, and rejects any case more than 2% from its
 requested aspect.
 
+**The plotted aspect ratio is not a measured height either.** It is the particle
+count times an assumed packing of 0.60. All 34 configurations were run again to
+measure the settled column just before the gate opens:
+
+| Requested `a` | Placed / requested (3 seeds) | `a` as plotted | `a` measured | Runout |
+|---|---|---|---|---|
+| 0.5 | 77–79 / 110 | 0.36 | 0.42 | 0.00 |
+| 0.75 | 110–113 / 165 | 0.51 | 0.58 | 0.13 |
+| 1 | 140–151 / 220 | 0.66 | 0.75 | 0.90 |
+| 1.5 | 219–230 / 330 | 1.01 | 1.15 | 1.93 |
+| 2 | 285–295 / 440 | 1.32 | 1.49 | 2.30 |
+| 2.5 | 359–370 / 550 | 1.67 | 1.87 | 2.77 |
+| 3 | 435–448 / 660 | 2.00 | 2.24 | 3.88 |
+| 3.5 | 506–509 / 770 | 2.31 | 2.57 | 4.18 |
+| 4 | 575–587 / 880 | 2.64 | 2.96 | 4.81 |
+| 4.5 | 644–654 / 990 | 2.95 | 3.31 | 5.19 |
+| 5 | 675–681 / 1100 | 3.08 | 3.44 | 4.79 |
+
+The measured height is twice the height of the centre of mass; the mean surface
+height agrees within 5%. The columns pack to 0.51–0.55, so they are 10–17% taller than
+plotted, but still 16–31% lower than requested. `config.toml` is the exception: it has
+other friction and restitution, places 344 of 440 particles and packs to 0.49. Its
+measured `a` is 1.91, 22% above the 1.56 from the particle count and 4% below the
+requested 2.
+
+No verdict changes. The linear exponent is 1.73 with the plotted values and 1.87
+with the measured ones, against 1 ± 0.25, and at most two cases lie above `a = 3`,
+too few for the power regime. A complete insertion would still miss the requested
+aspect, by about 10–17%, and the 2% check would not notice, because it uses the same
+assumed packing.
+
 The next valid campaign must generate a complete initial particle coordinate set
 once and feed that identical set to both DIRT and LAMMPS for each declared seed.
 Until those matched reruns exist, the benchmark and its exponent claims are
@@ -123,9 +154,10 @@ Normalized runout `(L_f − L0)/L0` vs aspect ratio `a` on log–log axes, with 
 two experimental scaling lines (`1.2 a` and `1.6 a^(2/3)`) overlaid. DIRT is shown
 as filled circles; if LAMMPS was available, its runout is overlaid as open squares.
 
-Latest run: FAIL. Every DIRT case is 29–38% short of its requested aspect, so no case
-reaches the power regime; the fitted linear exponent is 1.73 against 1 ± 0.25. The
-benchmark stays withheld.
+Latest run: FAIL. Every DIRT case is 29–38% short of its requested aspect, so only one
+case, at 3.08, reaches the power regime and no exponent can be fitted there; the fitted
+linear exponent is 1.73 against 1 ± 0.25. The horizontal axis assumes a packing of 0.60;
+the real columns were 10–17% taller (see *Status*). The benchmark stays withheld.
 
 ### Deposit profile
 ![Deposit profile](plots/deposit_profile.png)
