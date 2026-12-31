@@ -51,8 +51,8 @@ LAMMPS curve covers the spheres only.*
 | Case | Median `tc` / estimate | Seeds | Gate `[0.5, 2.0]` | Median with the old clump damping |
 |---|---|---|---|---|
 | Spheres | 0.54 | 0.57, 0.51 | PASS | 0.54 |
-| Clumps | **0.40** | 0.41, 0.40 | **FAIL** | 0.54 (PASS) |
-| Rods | 1.26 | 1.30, 1.21 | PASS | 1.52 |
+| Clumps | **0.45** | 0.44, 0.45 | **FAIL** | 0.54 (PASS) |
+| Rods | 1.15 | 1.08, 1.21 | PASS | 1.52 |
 
 Contact damping now uses the mass of the whole clump instead of the share of one sphere
 ([contact damping](../../crates/dirt_clump/README.md#contact-damping)). Each collision of a
@@ -61,6 +61,10 @@ which the old damping exceeded. The rest comes mainly from off-centre impacts, w
 also turns and the whole mass damps too strongly. Impacts on several spheres at once lose the
 most energy each, but are rare in this dilute gas. The estimate knows none of these effects: it
 treats a clump as a sphere with its bounding diameter and the configured restitution.
+
+Before the inertia of small clumps was diagonalized fully, the medians were 0.40 for clumps and
+1.26 for rods. That correction is small for these clumps, but it changes the course of every
+collision that follows, so two seeds do not show whether the cooling itself changed.
 
 ## References
 

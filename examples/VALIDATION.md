@@ -762,8 +762,8 @@ LAMMPS initialization obscure whether DIRT's multisphere dynamics are correct.
 They should return only after the rotational-energy injection is understood. The
 repeated seeded-ensemble dashboard is also omitted here; it remains a regression
 artifact rather than primary scientific evidence. Its latest run **fails** for clumps: they cool
-in `0.40` of the kinetic estimate, below the limit of `0.5` (`0.54` before contacts were damped
-with the mass of the whole clump).
+in `0.45` of the kinetic estimate, below the limit of `0.5` (`0.54` before contacts were damped
+with the mass of the whole clump, `0.40` before the inertia of small clumps was corrected).
 
 ---
 
