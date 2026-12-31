@@ -1400,6 +1400,36 @@ impl SphereCells {
     }
 }
 
+/// Whether a clump of this shape can overlap its own images through the periodic faces.
+fn overlaps_own_image(def: &ClumpDef, random_orientation: bool, domain: &Domain) -> bool {
+    let sizes = [0, 1, 2].map(|d| Some(domain.size[d]).filter(|_| domain.is_periodic(d)));
+    let pairs = || {
+        def.spheres
+            .iter()
+            .flat_map(|a| def.spheres.iter().map(move |b| (a, b)))
+    };
+    let longest = pairs()
+        .map(|(a, b)| distance_sq(&a.offset, &b.offset).sqrt() + a.radius + b.radius)
+        .fold(0.0, f64::max);
+    if random_orientation {
+        return sizes.iter().flatten().any(|&size| size < longest);
+    }
+    let boxes = sizes.map(|size| size.map_or(0, |size| (longest / size).ceil() as i32));
+    let [x, y, z] = boxes.map(|n| -n..=n);
+    let images = x.flat_map(|i| {
+        let z = z.clone();
+        y.clone()
+            .flat_map(move |j| z.clone().map(move |k| [i, j, k]))
+    });
+    images.filter(|image| *image != [0; 3]).any(|image| {
+        let shift = |d: usize| f64::from(image[d]) * domain.size[d];
+        pairs().any(|(a, b)| {
+            let at = std::array::from_fn(|d| b.offset[d] + shift(d));
+            distance_sq(&a.offset, &at) < (a.radius + b.radius).powi(2)
+        })
+    })
+}
+
 /// Whether this rank owns a clump at `com`; every position has exactly one owner.
 fn owns_clump(domain: &Domain, comm: &CommResource, com: [f64; 3]) -> bool {
     let rank = comm.processor_position();
@@ -1496,6 +1526,13 @@ fn clump_insert_atoms(
                 );
             }
         }
+
+        assert!(
+            insert.count == 0 || !overlaps_own_image(def, insert.random_orientation, &domain),
+            "[[clump.insert]] clump '{}' would overlap itself through a periodic face, because it is \
+             longer than the box. Enlarge the box, or turn the clump along a longer axis.",
+            insert.definition,
+        );
 
         // Determine insertion region
         let region = insert.region.clone().unwrap_or_else(|| Region::Block {

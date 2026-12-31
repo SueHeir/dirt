@@ -143,6 +143,8 @@ impl SpatialHash {
         let (x, y, z) = self.cell_key(pos);
         (0..27)
             .filter_map(move |n| {
+                // The cell of `pos` first, which most often holds what is in the way.
+                let n = (n + 13) % 27;
                 let cell = (x + n % 3 - 1, y + n / 3 % 3 - 1, z + n / 9 - 1);
                 self.cells.get(&cell)
             })

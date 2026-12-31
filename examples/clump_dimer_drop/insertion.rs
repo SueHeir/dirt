@@ -5,7 +5,7 @@
 use dirt_core::dirt_atom::DemAtom;
 use dirt_core::prelude::*;
 use std::collections::BTreeMap;
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CASE: &str = "CLUMP_INSERTION_CONFIG";
@@ -48,7 +48,15 @@ density = 2500.0
 region = { type = "block", min = [0.0, 0.0, 0.0], max = [0.03, 0.03, 0.03] }
 "#;
 
-fn start(inserts: &str, boundary: &str, [x, y, z]: [usize; 3]) -> Spheres {
+fn start(inserts: &str, boundary: &str, grid: [usize; 3]) -> Spheres {
+    let (output, spheres) = try_start(inserts, boundary, grid);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    spheres
+}
+
+/// Starts a run; there are no spheres if it stops early.
+fn try_start(inserts: &str, boundary: &str, [x, y, z]: [usize; 3]) -> (Output, Spheres) {
     let config = format!(
         r#"
 [comm]
@@ -104,14 +112,9 @@ steps = 1
         .env(OUTPUT, &dir)
         .output()
         .expect("start the child simulation");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let mut spheres = Spheres::new();
     for rank in 0..ranks {
-        let text = std::fs::read_to_string(dir.join(rank.to_string())).unwrap();
+        let text = std::fs::read_to_string(dir.join(rank.to_string())).unwrap_or_default();
         for line in text.lines() {
             let row: Vec<f64> = line.split(' ').map(|x| x.parse().unwrap()).collect();
             let sphere = row[1..].try_into().unwrap();
@@ -119,7 +122,7 @@ steps = 1
         }
     }
     std::fs::remove_dir_all(&dir).unwrap();
-    spheres
+    (output, spheres)
 }
 
 #[test]
@@ -210,5 +213,56 @@ fn clumps_away_from_the_faces_start_as_in_a_fixed_box() {
         let fixed = start(&inserts, "fixed", [1, 1, 1]);
         assert_eq!(fixed.len(), 300);
         assert_eq!(start(&inserts, "periodic", [1, 1, 1]), fixed);
+    }
+}
+
+#[test]
+fn a_clump_that_meets_its_own_image_stops_the_run() {
+    // Two spheres of radius 1 mm at `end` and its opposite, in a box of 30 mm.
+    let pair = |end: [f64; 3], random: bool| {
+        let [x, y, z] = end;
+        format!(
+            r#"
+[[clump.definitions]]
+name = "pair"
+spheres = [{{ offset = [{x:?}, {y:?}, {z:?}], radius = 0.001 }}, {{ offset = [{:?}, {:?}, {:?}], radius = 0.001 }}]
+
+[[clump.insert]]
+definition = "pair"
+count = 1
+density = 2500.0
+material = "glass"
+random_orientation = {random}
+region = {{ type = "block", min = [0.014, 0.014, 0.014], max = [0.016, 0.016, 0.016] }}
+"#,
+            -x, -y, -z
+        )
+    };
+    // 28.2 mm apart, so 1.8 mm from the image; 27.8 mm apart leaves a gap of 0.2 mm.
+    let (long, short) = (0.0141, 0.0139);
+    for &grid in LAYOUTS {
+        for (inserts, boundary, stops) in [
+            (pair([long, 0.0, 0.0], false), "periodic", true),
+            (pair([0.0, 0.0, long], false), "periodic", true),
+            (pair([0.0144, 0.0144, 0.0], false), "periodic", true),
+            (pair([0.0, long, 0.0], true), "periodic", true),
+            (pair([short, 0.0, 0.0], false), "periodic", false),
+            (pair([0.0, short, 0.0], true), "periodic", false),
+            // Longer than the box, but its spheres pass beside their images.
+            (pair([long, 0.002, 0.0], false), "periodic", false),
+            (pair([0.0139, 0.0, 0.0], false), "fixed", false),
+        ] {
+            let (output, spheres) = try_start(&inserts, boundary, grid);
+            let text = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(
+                output.status.success(),
+                !stops,
+                "{grid:?}: {inserts}\n{text}"
+            );
+            assert_eq!(spheres.len(), if stops { 0 } else { 2 });
+            if stops {
+                assert!(text.contains("clump 'pair' would overlap itself"), "{text}");
+            }
+        }
     }
 }

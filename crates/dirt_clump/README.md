@@ -180,6 +180,9 @@ Each clump is placed so that its bounding sphere is clear of all other particles
 bounding spheres of the clumps of its block with a margin of 5%. Across periodic faces only the
 spheres themselves are compared: they do not overlap, but may come close to contact.
 
+A clump that could overlap its own image, because it is longer than a periodic box, stops the
+run. With `random_orientation` its full length must fit along every periodic axis.
+
 ## Usage
 
 ```rust
