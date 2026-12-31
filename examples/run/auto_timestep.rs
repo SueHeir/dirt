@@ -494,3 +494,24 @@ region = { type = "block", min = [0.02, 0.02, 0.02], max = [0.78, 0.3, 0.78] }
     assert!(end.particles == 21 && end.speed < 1.0, "{end:?}");
     assert!(end.text.contains("limited by viscous damping"), "{end:?}");
 }
+
+#[test]
+fn a_deep_overlap_is_reported_once() {
+    for contact in ["", "contact_model = \"hooke\""] {
+        let pair = sphere(0.05, 0.3, 0.4, 10.0) + &sphere(0.05, 0.42, 0.4, -10.0);
+        let end = run(
+            1,
+            0.8,
+            0.01,
+            contact,
+            "restitution = 0.9\nkn = 1.0e6",
+            &pair,
+        );
+        let reports = end
+            .text
+            .matches("pairs are closer than 0.9 contact distances");
+        assert_eq!(reports.count(), 1, "{end:?}");
+    }
+    let end = run(1, 0.8, 0.01, "", PLAIN, &sphere(0.05, 0.3, 0.4, 10.0));
+    assert!(!end.text.contains("contact distances"), "{end:?}");
+}
