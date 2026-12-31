@@ -877,7 +877,10 @@ Deviations near jamming are expected when enduring contacts leave the collisiona
 kinetic-theory regime. The removed Walton comparison mixed 2-D disks with 3-D
 spheres and did not match the stress ratios closely enough to carry validation
 weight. The glued-sphere rod shear section is also withheld until the multisphere
-energy issue identified in the cooling tests is resolved.
+energy issue identified in the cooling tests is resolved. Its recorded PASS is under review:
+the longest rods run with 13 of 19 requested rods, and a trial shows that the pressure trend
+comes from the insertion region
+([details](bench_rod_shear_aspect_ratio/README.md)).
 
 ## `bench_hopper_beverloo` — silo discharge rate
 
