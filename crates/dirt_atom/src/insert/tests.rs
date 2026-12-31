@@ -122,7 +122,10 @@ fn run_rate_blocks(
     app.add_resource(registry);
     app.add_resource(RunState::new());
     app.add_resource(materials);
-    app.add_resource(RateInsertState { entries });
+    app.add_resource(RateInsertState {
+        entries,
+        step_offset: 0,
+    });
     app.add_resource(CurrentState(CommState::CommunicateOnly));
     app.add_update_system(
         dem_rate_insert,
@@ -288,6 +291,70 @@ fn rate_blocks_of_one_step_do_not_overlap() {
     let (alone, _) = run(vec![small.clone()]);
     let (both, _) = run(vec![small, block(0.8, 0.1, 0.05, 1)]);
     assert_eq!(alone.pos[..], both.pos[..40]);
+}
+
+#[test]
+fn an_earlier_block_far_away_does_not_change_a_later_one() {
+    let mut materials = MaterialTable::new();
+    add_test_glass(&mut materials);
+    materials.build_pair_tables();
+    let domain = unit_domain(0.0, 1.0);
+    let prepare = |radius: f64, min: [f64; 3], max: [f64; 3]| {
+        let config = InsertConfig {
+            radius: Some(RadiusSpec::Fixed(radius)),
+            region: Some(Region::Block { min, max }),
+            ..rate_config(7)
+        };
+        prepare_random_insert(&config, &materials, &domain, "test").unwrap()
+    };
+    let large = prepare(0.15, [0.5, 0.5, 0.5], [0.50001, 0.50001, 0.50001]);
+    let small = prepare(0.02, [0.0, 0.0, 0.0], [1.0, 1.0, 0.3]);
+    let draw = |candidates: &mut CandidateGenerator| -> Vec<_> {
+        (0..4000).map(|_| candidates.next(&small)).collect()
+    };
+    let alone = draw(&mut CandidateGenerator::new(&small, &domain, 7, 0));
+    let mut both = CandidateGenerator::new(&large, &domain, 7, 0);
+    assert!(both.next(&large).is_some());
+    both.restart(&small, 7, START_SPACING);
+    assert!(alone == draw(&mut both));
+}
+
+#[test]
+fn rate_blocks_do_not_overlap_across_a_sheared_face() {
+    for tilt in [[0.2, 0.0, 0.0], [-0.45, 0.1, 0.3]] {
+        let domain = Domain {
+            tilt,
+            triclinic: true,
+            ..unit_domain(0.0, 1.0)
+        };
+        let block = InsertConfig {
+            radius: Some(RadiusSpec::Fixed(0.03)),
+            rate: Some(900),
+            rate_limit: None,
+            ..rate_config(3)
+        };
+        let (atoms, _, counts, _) =
+            run_rate_blocks(Atom::new(), test_dem_registry(), domain, vec![block]);
+        assert!(counts[0] > 700, "{counts:?}");
+        let mut overlaps = 0;
+        for i in 0..atoms.len() {
+            for j in 0..i {
+                let gap = [0, 1, 2].map(|d| (atoms.pos[i][d] - atoms.pos[j][d]) as f64);
+                let images = (0..27).map(|n| [n % 3, n / 3 % 3, n / 9].map(|x| x as f64 - 1.0));
+                let closest = images
+                    .map(|[a, b, c]| {
+                        let y = gap[1] + b + c * tilt[2];
+                        let x = gap[0] + a + b * tilt[0] + c * tilt[1];
+                        // The nearest image along x may be further than one box away.
+                        let x = x - x.round();
+                        x * x + y * y + (gap[2] + c).powi(2)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                overlaps += usize::from(closest.sqrt() < 0.06 - 1.0e-9);
+            }
+        }
+        assert_eq!(overlaps, 0, "tilt {tilt:?}, {} particles", atoms.len());
+    }
 }
 
 #[test]
@@ -757,7 +824,9 @@ fn bounded_sampling_draws_a_candidate_and_exhaustion_rejects_one() {
 fn no_pbc() -> PeriodicBox {
     PeriodicBox {
         is_periodic: [false; 3],
+        box_low: [0.0; 3],
         box_size: [1.0; 3],
+        tilt: [0.0; 3],
     }
 }
 
@@ -770,7 +839,16 @@ fn spatial_hash_no_overlap() {
         hash.insert(i, pos);
     }
     // Far away — no overlap
-    assert!(!hash.has_overlap(&[1.0, 1.0, 1.0], 0.01, &positions, &radii, &no_pbc()));
+    assert!(hash
+        .find_overlap(
+            &[1.0, 1.0, 1.0],
+            0.01,
+            &positions,
+            &radii,
+            &no_pbc(),
+            |_| Some(1.1)
+        )
+        .is_none());
 }
 
 #[test]
@@ -780,7 +858,16 @@ fn spatial_hash_detects_overlap() {
     let radii = vec![0.05];
     hash.insert(0, &positions[0]);
     // Close enough to overlap
-    assert!(hash.has_overlap(&[0.05, 0.0, 0.0], 0.05, &positions, &radii, &no_pbc()));
+    assert!(hash
+        .find_overlap(
+            &[0.05, 0.0, 0.0],
+            0.05,
+            &positions,
+            &radii,
+            &no_pbc(),
+            |_| Some(1.1)
+        )
+        .is_some());
 }
 
 #[test]
@@ -790,7 +877,16 @@ fn spatial_hash_near_boundary() {
     let radii = vec![0.04];
     hash.insert(0, &positions[0]);
     // Just across cell boundary — should still detect overlap
-    assert!(hash.has_overlap(&[0.11, 0.0, 0.0], 0.04, &positions, &radii, &no_pbc()));
+    assert!(hash
+        .find_overlap(
+            &[0.11, 0.0, 0.0],
+            0.04,
+            &positions,
+            &radii,
+            &no_pbc(),
+            |_| Some(1.1)
+        )
+        .is_some());
 }
 
 #[test]
@@ -798,14 +894,25 @@ fn spatial_hash_periodic_overlap() {
     // Particles near opposite edges of a periodic box should overlap
     let pbc = PeriodicBox {
         is_periodic: [false, true, false],
+        box_low: [0.0; 3],
         box_size: [1.0, 0.1, 1.0],
+        tilt: [0.0; 3],
     };
     let mut hash = SpatialHash::new(0.05);
     let positions = vec![[0.0, 0.005, 0.0]]; // near y=0 edge
     let radii = vec![0.02];
     hash.insert(0, &positions[0]);
     // Near y=0.095 edge — through PBC, distance is 0.01 < 2*0.02
-    assert!(hash.has_overlap(&[0.0, 0.095, 0.0], 0.02, &positions, &radii, &pbc));
+    assert!(hash
+        .find_overlap(
+            &[0.0, 0.095, 0.0],
+            0.02,
+            &positions,
+            &radii,
+            &pbc,
+            |_| Some(1.1)
+        )
+        .is_some());
 }
 
 // ── InsertConfig deserialization tests ───────────────────────────────────

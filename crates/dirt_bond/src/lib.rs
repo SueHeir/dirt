@@ -213,7 +213,7 @@ use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
 use serde::Deserialize;
 
-use dirt_atom::DemAtom;
+use dirt_atom::{spring_timestep, DemAtom, TimestepLimits};
 use dirt_schedule::{
     AUTO_BOND, BOND_BREAKAGE_INIT, BOND_FORCE, BOND_GHOST_CUTOFF, BOND_PLASTICITY_INIT, LOAD_BONDS,
 };
@@ -1000,6 +1000,7 @@ impl Plugin for DemBondPlugin {
                 .run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         );
+        app.add_setup_system(limit_timestep_for_bonds, ScheduleSetupSet::PostSetup);
         app.add_setup_system(
             require_newton_for_bonds
                 .after(AUTO_BOND)
@@ -1446,6 +1447,73 @@ fn read_and_parse_bonds(
         lines.push(l);
     }
     parse_bonds_section(&lines)
+}
+
+/// Bound on the fastest rate of the bonds of one particle, per unit of mass.
+///
+/// `ends` holds the coefficients of the normal, shear, bending and twisting springs (or dampers)
+/// of each bond, and its length. The bound is the largest row sum of the mass-scaled matrix, with
+/// rotations measured in lengths `√(I/m)`.
+fn bond_rate(ends: impl Iterator<Item = ([f64; 4], f64)>, mass: f64, inertia: f64) -> f64 {
+    let scale = (inertia / mass).sqrt();
+    let (mut push, mut turn) = (0.0, 0.0);
+    for ([normal, shear, bending, twist], length) in ends {
+        push += 2.0 * normal.max(shear) + shear * length / scale;
+        let lever = 0.5 * shear * length * length;
+        turn += 2.0 * bending.max(twist) + lever + shear * length * scale;
+    }
+    f64::max(push / mass, turn / inertia)
+}
+
+/// Lowers the automatic timestep to what the stiffness and the damping of the bonds allow.
+fn limit_timestep_for_bonds(
+    comm: Res<CommResource>,
+    mut atoms: ResMut<Atom>,
+    particles: ParticlesWith<'_, (Read<DemAtom>, Read<BondStore>)>,
+    config: Res<BondConfig>,
+    scheduler: Option<Res<SchedulerManager>>,
+    limits: Option<ResMut<TimestepLimits>>,
+) {
+    let (Some(mut limits), Some(scheduler)) = (limits, scheduler) else {
+        return;
+    };
+    let mut timestep = f64::INFINITY;
+    particles.with(|(dem, store)| {
+        for i in 0..atoms.nlocal() as usize {
+            let radius = dem.radius[i];
+            // The bond radius is at most this; a smaller partner has the tighter limit.
+            let r_b = config.bond_radius_ratio * radius;
+            let area = PI * r_b * r_b;
+            let bending = 0.25 * area * r_b * r_b;
+            let mass = dem.density[i] * 4.0 / 3.0 * PI * radius.powi(3);
+            let inertia = 0.4 * mass * radius * radius;
+            let stiffness = store.bonds[i].iter().map(|bond| {
+                let beam = |modulus: Option<f64>, section: f64, direct: f64| {
+                    modulus.map_or(direct, |modulus| modulus * section / bond.r0)
+                };
+                let (e, g) = (config.youngs_modulus, config.shear_modulus);
+                let springs = [
+                    beam(e, area, config.normal_stiffness),
+                    beam(g, area, config.shear_stiffness),
+                    beam(e, bending, config.bending_stiffness),
+                    beam(g, 2.0 * bending, config.twist_stiffness),
+                ];
+                (springs, bond.r0)
+            });
+            let dampers = [
+                config.normal_damping,
+                config.shear_damping,
+                config.bending_damping,
+                config.twist_damping,
+            ]
+            .map(|damping| damping.unwrap_or(0.0));
+            let damping = store.bonds[i].iter().map(|bond| (dampers, bond.r0));
+            timestep = timestep
+                .min(spring_timestep(bond_rate(stiffness, mass, inertia)))
+                .min(0.4 / bond_rate(damping, mass, inertia));
+        }
+    });
+    limits.limit(&comm, &mut atoms, scheduler.index, "bonds", timestep);
 }
 
 /// Refuses bonds without reverse communication, which returns bond forces from ghosts.

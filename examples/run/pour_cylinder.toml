@@ -53,9 +53,8 @@ friction = 0.4
 # Two guidelines make a multi-population pour seed cleanly (no initial overlaps):
 #   1. Each insertion region radius is kept a full max-particle-radius inside the
 #      silo wall radius (0.028) so no particle is seeded overlapping the wall.
-#   2. Overlap rejection is checked WITHIN one [[particles.insert]] block, not
-#      across blocks, so the two populations are given a clear vertical gap
-#      (0.10 -> 0.115) larger than the sum of their radii (0.004 + 0.006).
+#   2. The two populations have a clear vertical gap (0.10 -> 0.115), larger than
+#      the sum of their radii (0.004 + 0.006), so neither takes room from the other.
 #
 # --- population 1: small, heavy glass beads (lower charge) ---
 [[particles.insert]]

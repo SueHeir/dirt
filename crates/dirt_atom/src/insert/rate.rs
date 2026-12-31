@@ -24,7 +24,7 @@ pub fn dem_rate_insert(
         return;
     }
 
-    let step = run_state.total_cycle;
+    let step = run_state.total_cycle + rate_state.step_offset;
     let mut any_to_insert = false;
 
     // Quick check if any entry needs insertion this step (before stripping ghosts)
@@ -147,7 +147,7 @@ pub fn dem_rate_insert(
 
         let candidates = match &mut candidates {
             Some(candidates) => {
-                candidates.restart(prepared, stream_seed);
+                candidates.restart(prepared, stream_seed, BLOCK_SPACING);
                 candidates
             }
             none => none.insert(CandidateGenerator::new(

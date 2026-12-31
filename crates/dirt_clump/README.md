@@ -86,6 +86,9 @@ uninterrupted one. The checkpoint decides which clumps exist: `[[clump.insert]]`
 ignored when one is loaded. Checkpoints of clumps from versions that did not save the
 bodies are refused; those without clumps still load.
 
+Add `ClumpPlugin` after the plugin that loads the checkpoint (`PrintPlugin`, part of
+`CorePlugins`); a restart in the other order is an error.
+
 ## Gravity
 
 Gravity acts on a clump as its total weight at the centre of mass, with no torque,

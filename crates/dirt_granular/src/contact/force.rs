@@ -891,6 +891,7 @@ pub fn contact_force_core_views(
     if pass != ForcePass::Interior {
         history.prune(nlocal);
     }
+    report_large_overlaps(overlap_warnings);
 
     // Debug: check total force + torque on all atoms (local + ghost).
     // In a correct Newton's 3rd law implementation, the sum of all forces
@@ -1423,5 +1424,20 @@ pub fn hooke_contact_force(
         }
 
         history.prune(nlocal);
+        report_large_overlaps(overlap_warnings);
     });
+}
+
+/// Warns once in a run about contacts beyond [`LARGE_OVERLAP_WARN_THRESHOLD`].
+fn report_large_overlaps(count: usize) {
+    static REPORT: std::sync::Once = std::sync::Once::new();
+    if count > 0 {
+        REPORT.call_once(|| {
+            eprintln!(
+                "WARNING: {count} pairs are closer than {LARGE_OVERLAP_WARN_THRESHOLD} contact \
+                 distances. The timestep may be too long, the particles too soft for their speed, \
+                 or the start too dense. This is reported once."
+            );
+        });
+    }
 }

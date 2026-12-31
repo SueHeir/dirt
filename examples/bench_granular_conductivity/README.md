@@ -59,7 +59,8 @@ dense Φ) — plotted as open markers.
 Lun/Gidaspow kinetic-theory reference. The shaded band is the smoke gate's
 order-unity acceptance window (0.4-6x KT); `sweep.py smoke` prints PASS/FAIL. Both
 figures are from an older full run, before the December 2026 fixes. Latest smoke run:
-PASS, median ratio 2.09.*
+PASS, median ratio 1.17 (2.09 with the earlier start, in which 16 pairs overlapped across
+periodic faces).*
 
 ![Steady vibro-fluidized profiles](plots/profiles.png)
 

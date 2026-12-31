@@ -10,6 +10,7 @@ use std::process::{Command, Output};
 
 const CASE: &str = "CLUMP_RESTART_CONFIG";
 const OUTPUT: &str = "CLUMP_RESTART_OUTPUT";
+const PRINT_LAST: &str = "CLUMP_RESTART_PRINT_LAST";
 /// Bounding radius of the trimer.
 const RADIUS: f64 = 0.0027;
 /// Steps before and after the checkpoint.
@@ -39,6 +40,7 @@ struct Case {
     grid: [usize; 3],
     format: &'static str,
     checkpoint: Checkpoint,
+    print_last: bool,
     dir: PathBuf,
 }
 
@@ -70,6 +72,7 @@ impl Case {
             grid,
             format: "bincode",
             checkpoint: Checkpoint::Interval,
+            print_last: false,
             dir,
         }
     }
@@ -152,7 +155,8 @@ dt = 1.0e-5
         command
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, config)
-            .env(OUTPUT, &self.dir);
+            .env(OUTPUT, &self.dir)
+            .envs(self.print_last.then_some((PRINT_LAST, "1")));
         command.output().expect("start the child simulation")
     }
 
@@ -278,11 +282,24 @@ fn child() {
         filename: String::new(),
         output_dir: std::env::var(OUTPUT).ok(),
     });
-    app.add_plugins(CorePlugins)
-        .add_plugins(GranularDefaultPlugins)
+    // `PrintPlugin` loads checkpoints.
+    let print_last = std::env::var(PRINT_LAST).is_ok();
+    if print_last {
+        app.add_plugins(CommunicationPlugin)
+            .add_plugins(DomainPlugin)
+            .add_plugins(NeighborPlugin)
+            .add_plugins(GroupPlugin)
+            .add_plugins(RunPlugin);
+    } else {
+        app.add_plugins(CorePlugins);
+    }
+    app.add_plugins(GranularDefaultPlugins)
         .add_plugins(WallPlugin)
         .add_plugins(GravityPlugin)
         .add_plugins(ClumpPlugin);
+    if print_last {
+        app.add_plugins(PrintPlugin);
+    }
     app.add_update_system(
         write_state.after(dirt_core::dirt_clump::update_clump_positions),
         ParticleSimScheduleSet::PostFinalIntegration,
@@ -376,4 +393,19 @@ fn every_kind_of_checkpoint_holds_the_clumps() {
         case.write_checkpoint();
         assert_same(&case.resumed(""), &expected, format);
     }
+}
+
+#[test]
+fn a_restart_needs_the_plugin_that_loads_checkpoints_first() {
+    let mut case = Case::new("order", [1, 1, 1]);
+    case.print_last = true;
+    case.write_checkpoint();
+    let config = case.config(INSERT, "read = true", "steps = 10");
+    let output = case.start(&config);
+    let text = String::from_utf8_lossy(&output.stderr);
+    let expected = "to be added after PrintPlugin or CorePlugins";
+    assert!(
+        !output.status.success() && text.contains(expected),
+        "{text}"
+    );
 }

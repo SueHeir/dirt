@@ -1,4 +1,24 @@
+use super::checkpoint::{attach_rate_record, detach_rate_record, resume_rate_insertion};
+use super::timestep::calculate_delta_time;
 use super::*;
+use soil_core::UPDATE_CYCLE;
+use soil_print::{check_stage_end_save, write_restart, RestartConfig};
+
+/// Stops a restart if `plugin`, which is being built, comes before the one that loads checkpoints.
+///
+/// Setup systems of one phase run in the order in which their plugins were added.
+pub fn require_checkpoint_loader(app: &mut App, plugin: &'static str) {
+    let loaded_first = app.get_resource_ref::<RestartConfig>().is_some();
+    app.add_setup_system(
+        move |restart: Option<Res<RestartConfig>>| {
+            assert!(
+                loaded_first || !restart.is_some_and(|config| config.read),
+                "[restart] read = true needs {plugin} to be added after PrintPlugin or CorePlugins"
+            );
+        },
+        ScheduleSetupSet::PreSetup,
+    );
+}
 
 // ── DemAtomInsertPlugin ─────────────────────────────────────────────────────
 
@@ -46,7 +66,10 @@ density = 2500.0
     }
 
     fn build(&self, app: &mut App) {
+        require_checkpoint_loader(app, "DemAtomInsertPlugin");
         app.add_resource(RateInsertState::default());
+        app.add_resource(TimestepLimits::default());
+        app.add_resource(IncompleteStart::default());
         // Insertion must run AFTER domain decomposition so each rank's subdomain
         // bounds (sub_domain_low/high) are populated before atoms are placed —
         // parallel insertion filters candidates against those bounds.
@@ -54,10 +77,33 @@ density = 2500.0
             dem_insert_atoms.after(soil_core::domain_read_input),
             ScheduleSetupSet::Setup,
         )
+        .add_setup_system(
+            require_complete_start.run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
+        )
         .add_setup_system(calculate_delta_time, ScheduleSetupSet::PostSetup)
+        .add_setup_system(
+            resume_rate_insertion.run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
+        )
         .add_update_system(
             dem_rate_insert,
             ParticleSimScheduleSet::PreInitialIntegration,
+        )
+        .add_update_system(
+            attach_rate_record
+                .before(write_restart)
+                .before(check_stage_end_save)
+                .run_if(has_rate_blocks),
+            ParticleSimScheduleSet::PostFinalIntegration,
+        )
+        .add_update_system(
+            detach_rate_record
+                .after(write_restart)
+                .after(check_stage_end_save)
+                .before(UPDATE_CYCLE)
+                .run_if(has_rate_blocks),
+            ParticleSimScheduleSet::PostFinalIntegration,
         );
     }
 
@@ -262,54 +308,8 @@ pub(super) fn validate_file_insert(
     )
 }
 
-// ── Helper: insert a single particle ────────────────────────────────────────
-
-// ── Delta time calculation ──────────────────────────────────────────────────
-
-/// Computes a stable timestep from the Rayleigh wave speed criterion.
-///
-/// For each particle, estimates the Rayleigh wave transit time across the particle
-/// diameter using `dt_R = π·r / α · √(ρ/G)`, where α ≈ 0.1631·ν + 0.8766 and
-/// G = E / (2·(1+ν)). The final timestep is 15% of the minimum across all particles.
-pub(super) fn calculate_delta_time(
-    comm: Res<CommResource>,
-    mut atoms: ResMut<Atom>,
-    registry: Res<AtomDataRegistry>,
-    material_table: Res<MaterialTable>,
-    run_config: Res<RunConfig>,
-    scheduler_manager: Res<SchedulerManager>,
-) {
-    // If the current stage specifies an explicit dt, use it directly.
-    let index = scheduler_manager.index;
-    let config_dt = run_config.current_stage(index).dt;
-    if config_dt > 0.0 {
-        atoms.dt = config_dt;
-        if comm.rank() == 0 {
-            println!("Using {} for delta time (from config)", config_dt);
-        }
-        return;
-    }
-
-    // Auto-compute from Rayleigh wave speed criterion.
-    let dem = registry.expect::<DemAtom>("calculate_delta_time");
-    let mut dt: f64 = 0.001;
-
-    for i in 0..dem.radius.len() {
-        let mat_idx = atoms.atom_type[i] as usize;
-        let youngs_mod = material_table.youngs_mod[mat_idx];
-        let poisson_ratio = material_table.poisson_ratio[mat_idx];
-        let g = youngs_mod / (2.0 * (1.0 + poisson_ratio));
-        let alpha = 0.1631 * poisson_ratio + 0.876605;
-        let delta = PI * dem.radius[i] / alpha * (dem.density[i] / g).sqrt();
-        dt = delta.min(dt);
-    }
-
-    dt = comm.all_reduce_min_f64(dt);
-
-    if comm.rank() == 0 {
-        println!("Using {} for delta time", dt * 0.15);
-    }
-    atoms.dt = dt * 0.15;
+fn has_rate_blocks(rate_state: Res<RateInsertState>) -> bool {
+    !rate_state.entries.is_empty()
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────────

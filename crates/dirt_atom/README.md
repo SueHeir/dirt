@@ -8,9 +8,8 @@ Per-atom DEM data and material property tables for DIRT.
 particle insertion for Discrete Element Method (DEM) simulations on the SOIL substrate:
 
 - **`DemAtom`** — Per-atom extension data (radius, density, inverse inertia, orientation,
-  angular velocity/momentum, torque, rigid-body id), registered via SOIL's `AtomData` derive
-  with `#[forward]` / `#[reverse]` / `#[zero]` attributes controlling MPI pack/unpack and
-  per-timestep zeroing.
+  angular velocity/momentum, torque, rigid-body id), which moves with its particle between
+  ranks and through checkpoints.
 - **`MaterialTable`** — Named materials with mechanical properties (Young's modulus,
   Poisson's ratio, restitution, friction, cohesion/surface energy, rolling/twisting) plus
   precomputed per-pair mixing tables for contact-force evaluation.
@@ -19,6 +18,13 @@ particle insertion for Discrete Element Method (DEM) simulations on the SOIL sub
 - **`DemAtomInsertPlugin`** — Particle insertion from `[[particles.insert]]`: random
   placement (with overlap checking), rate-based trickle insertion, or file-based loading
   (CSV, LAMMPS dump, LAMMPS data).
+  Randomly placed particles of one block are at least 1.1 contact distances apart. Blocks at the
+  start keep 0.9995 contact distances from each other, so two blocks can press a pair together
+  on purpose; rate blocks of one step keep 1.1. The run stops if an earlier block leaves a block
+  at the start no room for all its particles. A block that is too full by itself only warns.
+  Across periodic faces, also of a sheared box, particles do not overlap, but may be closer than
+  1.1. Particles from files, and those already present when a later stage or a rate block
+  inserts, are not checked.
 - **`RadiusSpec`** — Fixed radius or statistical distribution (uniform, gaussian, lognormal,
   discrete).
 
@@ -35,13 +41,50 @@ particle insertion for Discrete Element Method (DEM) simulations on the SOIL sub
 | `RadiusSpec` / `RadiusDistribution` | Config | Fixed value or sampled radius distribution |
 | `same_body(dem, i, j)` | fn | True when atoms `i` and `j` share a rigid body |
 
-## AtomData attributes on `DemAtom`
+## Automatic timestep
 
-- **`#[forward]`** — sent from owner to ghost atoms each timestep (`omega`, `body_id`).
-- **`#[reverse]`** — ghost contributions summed back into the owner (`torque`).
-- **`#[zero]`** — zeroed before each force computation (`torque`).
+Without `dt` in `[[run]]`, each stage takes the smallest of these steps and prints which one it
+is when it is not the first:
 
-Fields without attributes are communicated only during atom migration.
+- 15% of the Rayleigh time of the smallest particle that is present or that a `rate` block can
+  add;
+- a fifth of the stability limit of Hooke contacts (six per particle, stiffest registered
+  material, so walls are included), of rolling and twisting springs, of bonds, and of
+  `[[viscous]]` damping;
+- in the first stage of a resumed run, the step of the checkpoint.
+
+A warning says when a limit cannot be known: no particle exists yet, or a Gaussian `rate` radius
+reaches zero. The step does not know forces from your own systems, or the speed of impacts. Set
+`dt` for soft adhesive particles below about 0.1 mm, whose adhesion it does not resolve, and for
+fast impacts between soft particles: a pair of 5 cm spheres of 10 MPa gains up to 6% energy at a
+closing speed of 20 m/s and 12% at 30 m/s.
+
+The Rayleigh time alone is not enough next to stiffer springs or smaller particles. Largest speed
+at the end of runs with 5 cm spheres of 10 MPa, whose Rayleigh limit is 0.64 ms:
+
+| Case | Rayleigh limit alone | Automatic step |
+|---|---|---|
+| 150 spheres at 2 m/s, Hertz contacts only | 6.3 m/s | 6.3 m/s (0.64 ms) |
+| Chain of 8, bond modulus 1e8 Pa | 17 000 m/s | 0.012 m/s (0.054 ms) |
+| Chain of 8, bond modulus 1e9 Pa | 180 000 m/s | 0.008 m/s (0.017 ms) |
+| 150 spheres at 2 m/s, Hooke `kn` = 1e7 N/m | 11 000 m/s | 5.8 m/s (0.042 ms) |
+| 150 spheres at 2 m/s, Hooke `kn` = 1e8 N/m | 110 000 m/s | 6.6 m/s (0.013 ms) |
+| 100 spheres of 5 mm from a `rate` block | 50 m/s | 2.8 m/s (0.064 ms) |
+| 100 spheres of 1 mm from a `rate` block | 2 700 m/s, 20 lost | 1.9 m/s (0.013 ms) |
+
+## Restart
+
+A checkpoint records the steps done and how many particles each `rate` block has added, so a
+resumed run inserts exactly what the uninterrupted run would. A block is recognized by its
+material, radius, density, region, velocity, seed and `rate_start`; one that the checkpoint does
+not know starts with 0 particles. Blocks that agree in all of these are told apart by their
+order, and a warning says so. After blocks are reordered or removed the counts are right, but
+the positions change, because the random numbers depend on the place of a block in the file.
+Checkpoints without the record still load: a block with a `rate_limit` then continues with the
+count that its rate and interval give, and a warning says so.
+
+Add `DemAtomInsertPlugin` after the plugin that loads the checkpoint (`PrintPlugin`, part of
+`CorePlugins`); a restart in the other order is an error.
 
 ## TOML configuration
 

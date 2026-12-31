@@ -1,4 +1,5 @@
 use super::*;
+use soil_core::{ParticlesWith, Read};
 
 /// Typed initialization record for a newly-created DEM SoA row. The store owns
 /// structural synchronization; this record only supplies DIRT-specific values.
@@ -156,6 +157,22 @@ pub(super) fn lookup_material_for_type(
 
 // ── Setup system: dem_insert_atoms ──────────────────────────────────────────
 
+/// Why a block at the start is incomplete, until it is known whether a checkpoint replaces it.
+#[derive(Default)]
+pub struct IncompleteStart(Option<String>);
+
+/// Stops every rank if a block at the start is incomplete and no checkpoint was loaded.
+pub(super) fn require_complete_start(
+    comm: Res<CommResource>,
+    particles: ParticlesWith<'_, Read<DemAtom>>,
+    mut incomplete: ResMut<IncompleteStart>,
+) {
+    if let Some(message) = incomplete.0.take() {
+        let loaded = particles.with(|dem| f64::from(u8::from(dem.was_loaded())));
+        assert!(comm.all_reduce_sum_f64(loaded) > 0.0, "{message}");
+    }
+}
+
 /// Setup system that processes all `[[particles.insert]]` blocks at simulation start.
 ///
 /// For each block: immediate random insertion places particles with overlap checking,
@@ -171,7 +188,9 @@ pub fn dem_insert_atoms(
     run_config: Res<RunConfig>,
     scheduler_manager: Res<SchedulerManager>,
     mut rate_state: ResMut<RateInsertState>,
+    incomplete: Option<ResMut<IncompleteStart>>,
 ) {
+    let mut incomplete = incomplete.filter(|_| scheduler_manager.index == 0);
     let index = scheduler_manager.index;
 
     // Determine if this stage should insert particles:
@@ -204,8 +223,12 @@ pub fn dem_insert_atoms(
             // (No all_reduce_max in the backend, so reduce -max with min and negate.)
             let local_max_tag = atom.get_max_tag() as f64;
             let mut max_tag = (-comm.all_reduce_min_f64(-local_max_tag)) as u32;
+            // One overlap check for all random blocks.
+            let mut candidates: Option<CandidateGenerator> = None;
+            // How error messages call the random blocks so far.
+            let mut names: Vec<String> = Vec::new();
 
-            for insert in inserts {
+            for (index, insert) in inserts.iter().enumerate() {
                 if insert.source == "file" {
                     // ── File-based insertion ──
                     insert_from_file(
@@ -271,13 +294,28 @@ pub fn dem_insert_atoms(
                             material_table.poisson_ratio[prepared.mat_idx as usize]
                         );
                     }
-                    let mut candidates =
-                        CandidateGenerator::new(&prepared, &domain, prepared.seed, count as usize);
+                    let radius = match prepared.radius {
+                        RadiusSpec::Fixed(radius) => format!("radius {radius}"),
+                        _ => format!("radii up to {}", prepared.max_radius),
+                    };
+                    names.push(format!("block {} ({mat_name}, {radius})", index + 1));
+                    let candidates = match &mut candidates {
+                        Some(candidates) => {
+                            candidates.restart(&prepared, prepared.seed, START_SPACING);
+                            candidates
+                        }
+                        none => none.insert(CandidateGenerator::new(
+                            &prepared,
+                            &domain,
+                            prepared.seed,
+                            count as usize,
+                        )),
+                    };
 
                     let mut inserted = 0u32;
                     let mut attempts = 0u64;
                     let max_attempts = count as u64 * 1_000_000;
-                    while inserted < count && attempts < max_attempts {
+                    while inserted < count && attempts < max_attempts && !candidates.is_stuck() {
                         attempts += 1;
                         let Some(candidate) = candidates.next(&prepared) else {
                             continue;
@@ -295,6 +333,22 @@ pub fn dem_insert_atoms(
                             );
                         }
                         inserted += 1;
+                    }
+                    // Every rank places the same particles, so all of them stop here.
+                    if let (true, Some(other)) = (inserted < count, candidates.blocker()) {
+                        let message = format!(
+                            "[[particles.insert]] {} found room for only {inserted} of {count} \
+                             particles, because {} is in the way. Move or enlarge its region, or \
+                             reduce the count of one of them. Two blocks may place particles in \
+                             contact, but not closer than {START_SPACING} contact distances.",
+                            names[names.len() - 1],
+                            names[other],
+                        );
+                        let Some(incomplete) = &mut incomplete else {
+                            panic!("{message}");
+                        };
+                        incomplete.0.get_or_insert(message);
+                        continue;
                     }
                     if inserted < count && comm.rank() == 0 {
                         eprintln!(

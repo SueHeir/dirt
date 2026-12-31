@@ -169,8 +169,8 @@ optimization with the unoptimized baseline for the same short hopper run. It
 checks behavior preservation and timing, not hopper physics against an external
 reference.
 
-**Latest run: FAIL.** The two discharge curves differ by up to 1.17%, outside the ±1%
-gate (0.5% before the contact-history fix). The fill height still passes (0.25 mm
-against 1 mm). Each variant is a single run of 1,200 particles.
+**Latest run: PASS.** The two discharge curves differ by up to 0.83%, inside the ±1%
+gate, and the fill heights by 0.01 mm against 1 mm. The previous run failed with 1.17%.
+Each variant is a single run of 1,200 particles, so the verdict can change again.
 
 ![Hopper quiescence validation](hopper_quiescence/plots/hopper_quiescence_validation.png)

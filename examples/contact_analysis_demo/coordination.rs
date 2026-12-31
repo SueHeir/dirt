@@ -7,7 +7,7 @@ use std::process::Command;
 
 const CASE: &str = "COORDINATION_CONFIG";
 
-/// `coord_min` after the last step for two overlapping spheres that start on the first rank.
+/// `coord_min` after the last step for two spheres pressed together on the first rank.
 fn coord_min(ranks: usize, speed: f64) -> f64 {
     let sphere = |x: f64| {
         let max = x + 1.0e-12;
@@ -54,7 +54,7 @@ steps = 20
 thermo = 1
 "#,
         sphere(0.0015),
-        sphere(0.0033)
+        sphere(0.003499)
     );
     let exe = std::env::current_exe().expect("test executable path");
     let mut command = Command::new(if ranks == 1 {

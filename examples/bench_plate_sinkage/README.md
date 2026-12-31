@@ -91,17 +91,21 @@ fit-quality, exponent-band, or width-trend checks.
 
 *Normalized DIRT pressure-sinkage for the representative narrow plate compared
 with the published LETE Sand Bekker curve, plus the fitted `n` gate from
-NASA/TM-20250006958 Table 1. Latest run: PASS, `b020_mu05` gives n = 1.072, inside the
-published sandy/loam exponent range (1.074 before the December 2026 fixes).*
+NASA/TM-20250006958 Table 1. Latest run: FAIL, `b020_mu05` gives n = 1.141, above the
+published sandy/loam exponent range. It was 1.072 before the grains stopped overlapping
+across the periodic faces at the start.*
 
 **This gate cannot decide the exponent.** It judges a single run close to the upper limit
 of 1.10, and an intermediate version of the December 2026 fixes failed it although only
-the trajectories had changed. For `b040_mu05`, n moved from 1.41 to 1.06.
+the trajectories had changed. For `b040_mu05`, n moved from 1.41 to 1.06 to 1.26. With other
+insertion seeds, the same start and `b020_mu05`, n is 1.00, 1.04 and 1.13; the earlier start
+gave 1.01, 0.99 and 0.91 with these seeds.
 
 ![Pressure sinkage](plots/pressure_sinkage.png)
 
 *DIRT pressure-sinkage curves and power-law fits for the full sweep. Latest run:
-PASS, all cases pass the exponent, fit-quality and rising-pressure checks.*
+FAIL, `b060_mu05` gives n = 1.652, above the exponent band of 0.4 to 1.6 (1.40 before). The
+other cases pass the exponent check, and all pass the fit-quality and width checks.*
 
 ![Pressure sinkage linear](plots/pressure_sinkage_linear.png)
 
