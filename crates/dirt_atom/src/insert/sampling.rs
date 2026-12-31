@@ -83,6 +83,8 @@ impl PeriodicBox {
 
 pub(super) struct SpatialHash {
     cell_size: f64,
+    /// The indices in `cells`, in the order of insertion.
+    members: Vec<usize>,
     cells: HashMap<(i64, i64, i64), Vec<usize>>,
 }
 
@@ -90,6 +92,7 @@ impl SpatialHash {
     pub(super) fn new(cell_size: f64) -> Self {
         SpatialHash {
             cell_size,
+            members: Vec::new(),
             cells: HashMap::new(),
         }
     }
@@ -105,6 +108,7 @@ impl SpatialHash {
     pub(super) fn insert(&mut self, idx: usize, pos: &[f64; 3]) {
         let key = self.cell_key(pos);
         self.cells.entry(key).or_default().push(idx);
+        self.members.push(idx);
     }
 
     /// Particles in the cell of `pos` and the cells around it.
@@ -119,31 +123,35 @@ impl SpatialHash {
             .copied()
     }
 
-    /// Whether a particle at `pos` is too close to one of `positions`.
+    /// Finds a particle that is too close to one of `radius` at `pos`.
     ///
-    /// `spacing(i)` is the smallest distance to particle `i`, in contact distances. Across a
-    /// periodic face of a large box, contact is enough.
-    pub(super) fn has_overlap(
+    /// `spacing(i)` is the smallest distance to particle `i`, in contact distances, or `None` to
+    /// skip it. Across a periodic face of a large box, contact is enough.
+    pub(super) fn find_overlap(
         &self,
         pos: &[f64; 3],
         radius: f64,
         positions: &[[f64; 3]],
         radii: &[f64],
         pbc: &PeriodicBox,
-        spacing: impl Fn(usize) -> f64,
-    ) -> bool {
-        let too_close = |idx: usize, spacing: f64| {
-            let min_dist = (radius + radii[idx]) * spacing;
-            pbc.min_image_dist_sq(pos, &positions[idx]) <= min_dist * min_dist
+        spacing: impl Fn(usize) -> Option<f64>,
+    ) -> Option<usize> {
+        let too_close = |idx: usize, limit: f64| {
+            spacing(idx).is_some_and(|spacing| {
+                let min_dist = (radius + radii[idx]) * spacing.min(limit);
+                pbc.min_image_dist_sq(pos, &positions[idx]) <= min_dist * min_dist
+            })
         };
         // Boxes below about three cells compare all particles through the faces.
         let small_box = (0..3)
             .any(|d| pbc.is_periodic[d] && pbc.box_size[d] < 3.0 * self.cell_size + 2.2 * radius);
-        self.near(pos).any(|idx| too_close(idx, spacing(idx)))
-            || (small_box && (0..positions.len()).any(|idx| too_close(idx, spacing(idx))))
-            || pbc.images(pos, self.cell_size).any(|image| {
-                let mut near = self.near(&image);
-                near.any(|idx| too_close(idx, spacing(idx).min(1.0)))
+        let all = if small_box { &self.members[..] } else { &[] };
+        let mut inside = self.near(pos).chain(all.iter().copied());
+        inside
+            .find(|&idx| too_close(idx, f64::INFINITY))
+            .or_else(|| {
+                pbc.images(pos, self.cell_size)
+                    .find_map(|image| self.near(&image).find(|&idx| too_close(idx, 1.0)))
             })
     }
 }
@@ -177,7 +185,8 @@ impl InsertCandidate {
 /// rejected attempt; callers deliberately keep their distinct tag policies.
 pub(super) struct CandidateGenerator {
     rng: StdRng,
-    spatial_hash: SpatialHash,
+    /// The particles of all blocks with one largest radius, for each such radius.
+    lists: Vec<(f64, SpatialHash)>,
     positions: Vec<[f64; 3]>,
     radii: Vec<f64>,
     pbc: PeriodicBox,
@@ -201,7 +210,10 @@ impl CandidateGenerator {
     ) -> Self {
         Self {
             rng: StdRng::seed_from_u64(seed),
-            spatial_hash: SpatialHash::new(Self::cell_size(prepared)),
+            lists: vec![(
+                prepared.max_radius,
+                SpatialHash::new(Self::cell_size(prepared.max_radius)),
+            )],
             positions: Vec::with_capacity(capacity),
             radii: Vec::with_capacity(capacity),
             pbc: PeriodicBox::from_domain(domain),
@@ -210,8 +222,8 @@ impl CandidateGenerator {
         }
     }
 
-    fn cell_size(prepared: &PreparedInsert) -> f64 {
-        (2.0 * prepared.max_radius * 1.1).max(1e-10)
+    fn cell_size(max_radius: f64) -> f64 {
+        (2.0 * max_radius * 1.1).max(1e-10)
     }
 
     /// Starts the random stream of another block, `spacing` away from the accepted particles.
@@ -219,13 +231,42 @@ impl CandidateGenerator {
         self.rng = StdRng::seed_from_u64(seed);
         self.earlier = self.positions.len();
         self.earlier_spacing = spacing;
-        let cell_size = Self::cell_size(prepared);
-        if cell_size > self.spatial_hash.cell_size {
-            self.spatial_hash = SpatialHash::new(cell_size);
-            for (index, pos) in self.positions.iter().enumerate() {
-                self.spatial_hash.insert(index, pos);
+        let radius = prepared.max_radius;
+        if self.lists.iter().all(|(other, _)| *other != radius) {
+            let hash = SpatialHash::new(Self::cell_size(radius));
+            self.lists.push((radius, hash));
+        }
+        // Cells must hold the larger partner of a pair, but larger cells only cost time.
+        for (other, hash) in &mut self.lists {
+            let cell_size = Self::cell_size(other.max(radius));
+            if hash.cell_size != cell_size {
+                let members = std::mem::take(&mut hash.members);
+                *hash = SpatialHash::new(cell_size);
+                for index in members {
+                    hash.insert(index, &self.positions[index]);
+                }
             }
         }
+    }
+
+    /// Finds a particle of this block, or of an `earlier` one, that is too close.
+    fn find_overlap(&self, pos: &[f64; 3], radius: f64, earlier: bool) -> Option<usize> {
+        let limit = if earlier {
+            self.earlier_spacing
+        } else {
+            BLOCK_SPACING
+        };
+        let spacing = |idx: usize| ((idx < self.earlier) == earlier).then_some(limit);
+        self.lists.iter().find_map(|(_, hash)| {
+            hash.find_overlap(
+                pos,
+                radius,
+                &self.positions,
+                &self.radii,
+                &self.pbc,
+                spacing,
+            )
+        })
     }
 
     pub(super) fn next(&mut self, prepared: &PreparedInsert) -> Option<InsertCandidate> {
@@ -234,21 +275,9 @@ impl CandidateGenerator {
             .radius
             .try_sample(&mut self.rng)
             .expect("PreparedInsert only contains a validated radius specification");
-        let spacing = |idx: usize| {
-            if idx < self.earlier {
-                self.earlier_spacing
-            } else {
-                BLOCK_SPACING
-            }
-        };
-        if self.spatial_hash.has_overlap(
-            &pos,
-            radius,
-            &self.positions,
-            &self.radii,
-            &self.pbc,
-            spacing,
-        ) {
+        if self.find_overlap(&pos, radius, false).is_some()
+            || (self.earlier > 0 && self.find_overlap(&pos, radius, true).is_some())
+        {
             return None;
         }
         let mut vel = prepared.velocity_base;
@@ -258,7 +287,10 @@ impl CandidateGenerator {
             vel[2] += normal.sample(&mut self.rng);
         }
         let index = self.positions.len();
-        self.spatial_hash.insert(index, &pos);
+        let mut lists = self.lists.iter_mut();
+        let own = lists.find(|(radius, _)| *radius == prepared.max_radius);
+        let (_, hash) = own.expect("each block has a list");
+        hash.insert(index, &pos);
         self.positions.push(pos);
         self.radii.push(radius);
         Some(InsertCandidate { pos, radius, vel })

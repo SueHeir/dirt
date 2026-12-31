@@ -291,6 +291,32 @@ fn rate_blocks_of_one_step_do_not_overlap() {
 }
 
 #[test]
+fn an_earlier_block_far_away_does_not_change_a_later_one() {
+    let mut materials = MaterialTable::new();
+    add_test_glass(&mut materials);
+    materials.build_pair_tables();
+    let domain = unit_domain(0.0, 1.0);
+    let prepare = |radius: f64, min: [f64; 3], max: [f64; 3]| {
+        let config = InsertConfig {
+            radius: Some(RadiusSpec::Fixed(radius)),
+            region: Some(Region::Block { min, max }),
+            ..rate_config(7)
+        };
+        prepare_random_insert(&config, &materials, &domain, "test").unwrap()
+    };
+    let large = prepare(0.15, [0.5, 0.5, 0.5], [0.50001, 0.50001, 0.50001]);
+    let small = prepare(0.02, [0.0, 0.0, 0.0], [1.0, 1.0, 0.3]);
+    let draw = |candidates: &mut CandidateGenerator| -> Vec<_> {
+        (0..4000).map(|_| candidates.next(&small)).collect()
+    };
+    let alone = draw(&mut CandidateGenerator::new(&small, &domain, 7, 0));
+    let mut both = CandidateGenerator::new(&large, &domain, 7, 0);
+    assert!(both.next(&large).is_some());
+    both.restart(&small, 7, START_SPACING);
+    assert!(alone == draw(&mut both));
+}
+
+#[test]
 fn prepared_insert_rejects_malformed_random_config_before_scheduling() {
     let mut materials = MaterialTable::new();
     add_test_glass(&mut materials);
@@ -771,14 +797,16 @@ fn spatial_hash_no_overlap() {
         hash.insert(i, pos);
     }
     // Far away — no overlap
-    assert!(!hash.has_overlap(
-        &[1.0, 1.0, 1.0],
-        0.01,
-        &positions,
-        &radii,
-        &no_pbc(),
-        |_| 1.1
-    ));
+    assert!(hash
+        .find_overlap(
+            &[1.0, 1.0, 1.0],
+            0.01,
+            &positions,
+            &radii,
+            &no_pbc(),
+            |_| Some(1.1)
+        )
+        .is_none());
 }
 
 #[test]
@@ -788,14 +816,16 @@ fn spatial_hash_detects_overlap() {
     let radii = vec![0.05];
     hash.insert(0, &positions[0]);
     // Close enough to overlap
-    assert!(hash.has_overlap(
-        &[0.05, 0.0, 0.0],
-        0.05,
-        &positions,
-        &radii,
-        &no_pbc(),
-        |_| 1.1
-    ));
+    assert!(hash
+        .find_overlap(
+            &[0.05, 0.0, 0.0],
+            0.05,
+            &positions,
+            &radii,
+            &no_pbc(),
+            |_| Some(1.1)
+        )
+        .is_some());
 }
 
 #[test]
@@ -805,14 +835,16 @@ fn spatial_hash_near_boundary() {
     let radii = vec![0.04];
     hash.insert(0, &positions[0]);
     // Just across cell boundary — should still detect overlap
-    assert!(hash.has_overlap(
-        &[0.11, 0.0, 0.0],
-        0.04,
-        &positions,
-        &radii,
-        &no_pbc(),
-        |_| 1.1
-    ));
+    assert!(hash
+        .find_overlap(
+            &[0.11, 0.0, 0.0],
+            0.04,
+            &positions,
+            &radii,
+            &no_pbc(),
+            |_| Some(1.1)
+        )
+        .is_some());
 }
 
 #[test]
@@ -828,7 +860,16 @@ fn spatial_hash_periodic_overlap() {
     let radii = vec![0.02];
     hash.insert(0, &positions[0]);
     // Near y=0.095 edge — through PBC, distance is 0.01 < 2*0.02
-    assert!(hash.has_overlap(&[0.0, 0.095, 0.0], 0.02, &positions, &radii, &pbc, |_| 1.1));
+    assert!(hash
+        .find_overlap(
+            &[0.0, 0.095, 0.0],
+            0.02,
+            &positions,
+            &radii,
+            &pbc,
+            |_| Some(1.1)
+        )
+        .is_some());
 }
 
 // ── InsertConfig deserialization tests ───────────────────────────────────
