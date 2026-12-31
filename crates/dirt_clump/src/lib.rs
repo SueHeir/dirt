@@ -205,7 +205,7 @@ use soil_print::{check_stage_end_save, write_restart, RestartConfig};
 #[cfg(feature = "mpi_backend")]
 use soil_core::CommTopology;
 
-use dirt_atom::{BodyMass, CentralForce, DemAtom};
+use dirt_atom::{BodyMass, CentralForce, DemAtom, PeriodicBox, SpatialHash};
 use dirt_schedule::{
     CLUMP_EXCHANGE, CLUMP_FINAL_INTEGRATION, CLUMP_FORCE_AGGREGATION, CLUMP_GHOST_CUTOFF,
     CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_LOST_ATOM_CHECK, CLUMP_PBC,
@@ -1330,6 +1330,76 @@ impl Inserted {
     }
 }
 
+fn distance_sq(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    let [x, y, z] = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    x * x + y * y + z * z
+}
+
+/// Finds the spheres of [`Inserted`] near a new clump.
+struct SphereCells {
+    pbc: PeriodicBox,
+    cell_size: f64,
+    /// The spheres where they are, and moved into the box through its periodic faces.
+    inside: SpatialHash,
+    wrapped: SpatialHash,
+}
+
+impl SphereCells {
+    fn new(
+        domain: &Domain,
+        placed: &Inserted,
+        def: &ClumpDef,
+        cutoff_padding: f64,
+        eff_radius: f64,
+    ) -> Self {
+        let own = def.spheres.iter();
+        let own = own.map(|sphere| atom_cutoff(sphere.radius, cutoff_padding) as f64);
+        let largest = placed.spheres.iter().map(|sphere| sphere.1).chain(own);
+        let cell_size = eff_radius + largest.fold(0.0, f64::max);
+        let mut cells = SphereCells {
+            pbc: PeriodicBox::from_domain(domain),
+            cell_size,
+            inside: SpatialHash::new(cell_size),
+            wrapped: SpatialHash::new(cell_size),
+        };
+        cells.add(placed, 0);
+        cells
+    }
+
+    /// Adds the spheres of `placed` from index `first` on.
+    fn add(&mut self, placed: &Inserted, first: usize) {
+        for (i, (center, _)) in placed.spheres.iter().enumerate().skip(first) {
+            self.inside.insert(i, center);
+            self.wrapped.insert(i, &self.pbc.wrap(center));
+        }
+    }
+
+    /// Whether a sphere of `radius` at `pos` touches another one, without periodic images.
+    fn touch_inside(&self, pos: &[f64; 3], radius: f64, placed: &Inserted) -> bool {
+        self.inside.near(pos).any(|i| {
+            let (center, cutoff_radius) = &placed.spheres[i];
+            let min_d = radius + cutoff_radius;
+            distance_sq(pos, center) < min_d * min_d
+        })
+    }
+
+    /// Whether a sphere of the clump at `com` touches an image of another one.
+    fn touch_across_faces(&self, com: &[f64; 3], def: &ClumpDef, placed: &Inserted) -> bool {
+        def.spheres.iter().any(|sphere| {
+            let pos = std::array::from_fn(|d| com[d] + sphere.offset[d]);
+            let pos = self.pbc.wrap(&pos);
+            let touches = |at: &[f64; 3]| {
+                self.wrapped.near(at).any(|i| {
+                    let (center, cutoff_radius) = &placed.spheres[i];
+                    let min_d = sphere.radius + cutoff_radius;
+                    distance_sq(at, &self.pbc.wrap(center)) < min_d * min_d
+                })
+            };
+            touches(&pos) || self.pbc.images(&pos, self.cell_size).any(|at| touches(&at))
+        })
+    }
+}
+
 /// Whether this rank owns a clump at `com`; every position has exactly one owner.
 fn owns_clump(domain: &Domain, comm: &CommResource, com: [f64; 3]) -> bool {
     let rank = comm.processor_position();
@@ -1350,7 +1420,7 @@ fn owns_clump(domain: &Domain, comm: &CommResource, com: [f64; 3]) -> bool {
 ///
 /// For each insertion block, looks up the named clump definition from the
 /// [`ClumpRegistry`], then inserts `count` clumps at random non-overlapping
-/// positions within the specified region. Every rank draws the same clumps and
+/// positions within the specified region, also with regard to periodic faces. Every rank draws the same clumps and
 /// stores the ones it owns, so the result does not depend on the rank layout.
 fn clump_insert_atoms(
     comm: Res<CommResource>,
@@ -1464,6 +1534,7 @@ fn clump_insert_atoms(
             eff_radius,
             &region,
             &mut placed,
+            &domain,
             |com| owns_clump(&domain, &comm, com),
             &mut rng,
         );
@@ -1495,11 +1566,14 @@ fn insert_clumps_with_rng<R: Rng>(
     eff_radius: f64,
     region: &Region,
     placed: &mut Inserted,
+    domain: &Domain,
     owns: impl Fn([f64; 3]) -> bool,
     rng: &mut R,
 ) -> u32 {
-    // Track inserted COM positions for overlap avoidance
+    let min_sep = 2.0 * eff_radius * 1.05; // 5% margin
     let mut com_positions: Vec<[f64; 3]> = Vec::new();
+    let mut com_cells = SpatialHash::new(min_sep);
+    let mut spheres = SphereCells::new(domain, placed, def, cutoff_padding, eff_radius);
     let mut inserted = 0u32;
     let mut attempts = 0u64;
     let max_attempts = insert.count as u64 * 1_000_000;
@@ -1510,38 +1584,9 @@ fn insert_clumps_with_rng<R: Rng>(
             panic!("ClumpPlugin preflight should reject invalid insertion regions: {e}")
         });
 
-        // Check overlap with existing clump COMs
-        let min_sep = 2.0 * eff_radius * 1.05; // 5% margin
-        let mut overlaps = false;
-
-        // Check against existing atoms
-        for (center, cutoff_radius) in &placed.spheres {
-            let dx = pos[0] - center[0];
-            let dy = pos[1] - center[1];
-            let dz = pos[2] - center[2];
-            let dist_sq = dx * dx + dy * dy + dz * dz;
-            let min_d = eff_radius + cutoff_radius;
-            if dist_sq < min_d * min_d {
-                overlaps = true;
-                break;
-            }
-        }
-
-        // Check against already-inserted clump COMs in this batch
-        if !overlaps {
-            for existing in &com_positions {
-                let dx = pos[0] - existing[0];
-                let dy = pos[1] - existing[1];
-                let dz = pos[2] - existing[2];
-                let dist_sq = dx * dx + dy * dy + dz * dz;
-                if dist_sq < min_sep * min_sep {
-                    overlaps = true;
-                    break;
-                }
-            }
-        }
-
-        if overlaps {
+        // The bounding sphere must be clear of all spheres, and further from this block's clumps
+        let near_clump = |i: usize| distance_sq(&pos, &com_positions[i]) < min_sep * min_sep;
+        if com_cells.near(&pos).any(near_clump) || spheres.touch_inside(&pos, eff_radius, placed) {
             continue;
         }
 
@@ -1586,6 +1631,11 @@ fn insert_clumps_with_rng<R: Rng>(
             [0.0; 3]
         };
 
+        // Through a periodic face, only the spheres themselves must not touch
+        if spheres.touch_across_faces(&pos, def, placed) {
+            continue;
+        }
+
         if owns(pos) {
             try_insert_clump_with_cutoff_padding(
                 atoms,
@@ -1603,11 +1653,14 @@ fn insert_clumps_with_rng<R: Rng>(
             .expect("validated clump configuration must accept transactional rows");
         }
 
+        com_cells.insert(com_positions.len(), &pos);
         com_positions.push(pos);
+        let first = placed.spheres.len();
         placed.spheres.extend(def.spheres.iter().map(|sphere| {
             let center = std::array::from_fn(|d| (pos[d] + sphere.offset[d]) as Real as f64);
             (center, atom_cutoff(sphere.radius, cutoff_padding) as f64)
         }));
+        spheres.add(placed, first);
         placed.next_body += 1;
         placed.next_tag += def.spheres.len() as u32;
         inserted += 1;
@@ -2034,6 +2087,7 @@ material = "glass"
             eff_radius,
             &region,
             &mut placed,
+            &Domain::new(),
             |_| true,
             &mut rng,
         );
