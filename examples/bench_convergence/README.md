@@ -48,6 +48,10 @@ linearized free-cooling law
 1/√(T/T0) = 1 + t / t_c      (Haff 1983, T ∝ t⁻² late-time)
 ```
 
+The insertion leaves a fixed margin at the box faces, so the particles fill only 56 % of the box at
+the start for `N = 200` and 76 % for `N = 1600`, which can bias the trend with `N` in studies B and C;
+this has not been measured.
+
 As `N` grows the **mean `t_c` plateaus** and the RMS residual of the Haff fit falls from
 1.19 to 0.55 %. The run-to-run scatter falls from 2.3 to 1.6 %, but not steadily, so four
 seeds do not confirm the `1/√N` trend drawn in the plot.

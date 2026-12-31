@@ -15,6 +15,10 @@ reference glass (`E 7.0e7, ν 0.245, e 0.926, μ 0.16, ρ 2500`). Per (type, Φ)
 protocol: loose insert → settle → quasi-static isotropic `erate` compress to the target
 Φ → constant-volume Lees–Edwards `xy erate` shear (γ̇ = 1.0 s⁻¹, strain ≈ 2).
 
+> **The rigid results are under review.** Rigid clumps never get the velocity profile that spheres
+> and bonded particles get at the start of shear, so at low Φ their recorded stress and temperature
+> mostly show clumps at rest. See [ANALYSIS.md](ANALYSIS.md).
+
 ## Files
 - `main.rs` — the one binary (all shapes, chosen by config). Recorder reused verbatim
   from `bench_lebc_shear` (p, τ, N₁, N₂, granular T, Φ → `<output>/lebc_shear_results.csv`).
@@ -46,4 +50,4 @@ cargo run --release --example monkey_shear --no-default-features --features prec
 All three compile, run to completion, finite p/τ, no NaN, no overlap blow-up. bpm forms
 `N×97 = 74108` bonds (no explosion). Monkeys tangle → p ≫ sphere p at equal Φ, so they are
 near the dense regime already at Φ=0.1; the mid-series (Φ=0.3–0.4) inertial number falls to
-the target `I ≈ 0.05–0.1`.
+the target `I ≈ 0.05–0.1`. *Under review for the rigid monkeys, see above.*

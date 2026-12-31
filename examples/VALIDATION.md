@@ -47,6 +47,11 @@ isn't reached.
 > ([contact damping](../crates/dirt_clump/README.md#contact-damping)). The clump benchmarks
 > were run again with it, except the rigid cases of `monkey_shear` and the drum throughput of
 > `bench_lammps_head_to_head`.
+>
+> The rigid cases of `monkey_shear` are under review. Rigid clumps never get the velocity profile that
+> spheres get at the start of shear, so at low solid fraction their recorded stress mostly shows
+> clumps at rest ([details](monkey_shear/ANALYSIS.md)). The rods of `bench_rod_shear_aspect_ratio`
+> start at rest for the same reason.
 
 **Evidence tiers** (decreasing strength): *Analytical* — a closed-form reference;
 *Cross-code* — agreement with LAMMPS, which tests implementation consistency under a

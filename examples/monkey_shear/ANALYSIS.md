@@ -15,6 +15,29 @@ shear rate `γ̇ = 1.0 s⁻¹`, protocol *settle → compress → shear (target 
 > **The `rigid` results are older than the current clump damping.** They used the mass of one
 > sphere for contact damping instead of the mass of the whole clump, and were not run again.
 
+> **The `rigid` results in shear, and every comparison with them, are under review.** At the start
+> of shear, spheres and bonded particles get the velocity profile of the flow. Rigid clumps never
+> get it: they start at rest, and only contacts can set them moving. Pressure and temperature are
+> computed from the velocity relative to the full profile, so at low Φ they mostly show clumps at rest.
+>
+> - **Measured** in a separate small run of 100 spheres and 100 rigid two-sphere clumps: the slope
+>   of `v_x` over `y`, divided by the shear rate, is 1.0000 for the spheres and 0.0000 for the clumps.
+> - **Calculated** for clumps at rest that fill the box evenly, against the recorded values:
+>
+>   | Φ | p at rest [Pa] | p recorded [Pa] | T at rest | T recorded |
+>   |---|---|---|---|---|
+>   | 0.05 | 18 | 17 | 0.111 | 0.11 |
+>   | 0.10 | 36 | 47 | 0.111 | 0.13 |
+>   | 0.20 | 73 | 270 | 0.111 | 0.27 |
+>
+>   The insertion region leaves a margin at the box faces. With it, the values at rest are 10 to
+>   15 % lower.
+> - **Estimated**: the dilute spheres do get the profile, but collide too rarely to be called steady.
+>   From the profile alone, a sphere has about 0.1 collisions in the whole strain of 2 at Φ = 0.025,
+>   0.25 at 0.05 and 0.5 at 0.10.
+>
+> The recorded values and verdicts below are unchanged. Nothing has been run again.
+
 > **Snapshot: 2026-07-04 20:47 UTC — the campaign is still running.** Four `rigid`
 > cells and three `bpm/high-Φ` cells were mid-flight or had aborted at snapshot time.
 > Every number below is honestly tagged **COMPLETE / PARTIAL / NO-SHEAR** and the
@@ -58,6 +81,7 @@ both (`phi_nom` and measured `phi_meas`).
   `monkey-shear-dt-stability-fix` goal — those blow-ups are physical, not a dt artifact.
 - **Only the sphere series (8/8) and `bpm/0.025` are fully steady.** Rigid Φ≤0.2 are still
   accumulating strain; their μ/Φ points below are **transient**, not steady rheology.
+  *Under review: "steady" is doubtful for the spheres at Φ ≤ 0.1, see the top of this page.*
 
 ## Results
 
@@ -83,6 +107,10 @@ the **dense-flow μ(I) plateau `μ ≈ 0.41–0.47`** at `I ≈ 0.3–1.0` — c
 `friction = 0.16` grain. Spheres flow at every Φ up to 0.55; **no jamming within the grid.**
 
 ### 2 — Monkeys interlock: pressure amplified 100–500× at matched Φ
+
+> **Under review.** The rigid pressures at Φ = 0.05 and 0.10 are close to those of clumps at rest
+> (18 and 36 Pa), so the ratios of ~970 and ~230 to the spheres are no evidence of interlocking.
+> At Φ = 0.20 contacts add to the pressure (270 against 73 Pa), but these clumps started at rest too.
 
 At the **same** nominal solid fraction, shape carries far more stress:
 
@@ -119,6 +147,9 @@ BPM monkeys fail **earlier and harder** than rigid ones. Only `bpm/0.025` reache
 strain; `bpm/0.05, 0.1, 0.2` reached shear but **aborted mid-shear** (γ = 0.19/0.07/0.02) —
 not a packing failure but a *dynamic* one. The granular temperature tells the story:
 
+> **Under review.** `T_rigid` at Φ = 0.05 and 0.10 is close to the 0.111 of clumps at rest, so the
+> comparisons with rigid monkeys below do not hold as they stand.
+
 | Φ_nom | T_sphere | T_rigid | T_bpm |
 |------|----------|---------|-------|
 | 0.05 | 9e-5 | 1.1e-1 | 1.9e+0 |
@@ -134,6 +165,8 @@ driven by bond-mode heating rather than by packing alone.
 
 ## Honest status & follow-ups
 
+- **Under review:** the rigid values and the interlocking pressure amplification, and whether the
+  spheres at Φ ≤ 0.1 are steady, see the top of this page.
 - **Solid:** full sphere μ(I)/Φ(I) baseline; the interlocking pressure amplification (rigid vs
   sphere, matched Φ); the Φ ≥ 0.3 compaction ceiling for both monkey types; bpm flexural heating.
 - **Provisional:** rigid Φ ≤ 0.2 are still running — μ/Φ points are transient (γ < 1.7). Re-run
@@ -210,6 +243,12 @@ is body-integrated — for rigid, cite dirt#44):
 | 46 000 | 0.015 | 372.0 | growing |
 | 50 000 | 0.017 | 531.9 | growing |
 | ~abort (dirt#44) | ~0.196 | **~2000** | guard trips |
+
+> **Under review.** Bonded monkeys get the velocity profile at the start of shear. That alone gives
+> them about 84 J (calculated, ±5 % from their random positions), so most of the first 94 J is the
+> imposed flow and not heat from collisions. It gives the spheres about 83 J, close to their 77 J.
+> The rigid monkeys stay at 4 J because they never get the profile. The later growth of the energy
+> is not explained by this.
 
 Two facts pin the mechanism:
 
