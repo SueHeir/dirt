@@ -11,10 +11,10 @@ Contact network analysis for DEM simulations: per-atom coordination number, ratt
 - **Per-contact CSV output**: geometric data (atom tags, overlap, contact point, contact normal) for every contact pair, written every `interval` steps.
 - **Fabric tensor**: the symmetric second-order tensor *F_ij = (1/Nc) Σ n_i n_j* describing the directional distribution of contact normals; its six independent components plus the total `contacts` count are pushed to thermo.
 
-Contacts are counted by geometry. Overlaps between spheres of one clump, and between bonded
-particles, count although they carry no contact force; they raise the coordination number, hide
-rattlers and enter the fabric tensor and the files. Contacts with walls do not count, so a
-particle that only a wall supports can appear as a rattler.
+Contacts are counted by geometry. Overlaps between spheres of one clump are left out. Overlaps
+between bonded particles count although they carry no contact force; they raise the coordination
+number, hide rattlers and enter the fabric tensor and the files. Contacts with walls do not
+count, so a particle that only a wall supports can appear as a rattler.
 
 ## Key Types
 

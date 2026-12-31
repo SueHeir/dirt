@@ -23,10 +23,10 @@
 //!   `fabric_zz`, `fabric_xy`, `fabric_xz`, `fabric_yz`, along with the total `contacts`
 //!   count.
 //!
-//! Contacts are counted by geometry. Overlaps between spheres of one clump, and between
-//! bonded particles, count although they carry no contact force; they raise the coordination
-//! number, hide rattlers and enter the fabric tensor and the files. Contacts with walls do
-//! not count, so a particle that only a wall supports can appear as a rattler.
+//! Contacts are counted by geometry. Overlaps between spheres of one clump are left out.
+//! Overlaps between bonded particles count although they carry no contact force; they raise
+//! the coordination number, hide rattlers and enter the fabric tensor and the files. Contacts
+//! with walls do not count, so a particle that only a wall supports can appear as a rattler.
 //!
 //! # Configuration
 //!
@@ -114,7 +114,7 @@ use grass_scheduler::prelude::*;
 use serde::Deserialize;
 use soil_derive::AtomData;
 
-use dirt_atom::DemAtom;
+use dirt_atom::{same_body, DemAtom};
 use dirt_schedule::{CONTACT_ANALYSIS, CONTACT_FORCE};
 use soil_core::Neighbor;
 use soil_core::{
@@ -482,6 +482,9 @@ fn compute_contact_analysis(
         }
 
         for (i, j) in neighbor.pairs(nlocal) {
+            if same_body(&dem, i, j) {
+                continue;
+            }
             let r1 = dem.radius[i];
             let r2 = dem.radius[j];
 
