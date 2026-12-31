@@ -193,6 +193,12 @@ pub(super) struct CandidateGenerator {
     /// Number of particles from earlier blocks, and the smallest distance to them.
     earlier: usize,
     earlier_spacing: f64,
+    /// Index of the first particle of each block.
+    starts: Vec<usize>,
+    /// Attempts since the last accepted particle.
+    failures: u64,
+    /// Those of them that only a particle of an earlier block prevented, for each block.
+    blocked: Vec<u64>,
 }
 
 /// Smallest distance between two particles of one block, in contact distances.
@@ -200,6 +206,9 @@ pub(super) const BLOCK_SPACING: f64 = 1.1;
 
 /// The same between blocks at the start, which may press a pair together on purpose.
 pub(super) const START_SPACING: f64 = 0.9995;
+
+/// Failed attempts in a row after which a block at the start gives up if another one is in the way.
+const MAX_FAILURES: u64 = 100_000;
 
 impl CandidateGenerator {
     pub(super) fn new(
@@ -219,6 +228,9 @@ impl CandidateGenerator {
             pbc: PeriodicBox::from_domain(domain),
             earlier: 0,
             earlier_spacing: BLOCK_SPACING,
+            starts: vec![0],
+            failures: 0,
+            blocked: vec![0],
         }
     }
 
@@ -231,6 +243,9 @@ impl CandidateGenerator {
         self.rng = StdRng::seed_from_u64(seed);
         self.earlier = self.positions.len();
         self.earlier_spacing = spacing;
+        self.starts.push(self.earlier);
+        self.failures = 0;
+        self.blocked = vec![0; self.starts.len()];
         let radius = prepared.max_radius;
         if self.lists.iter().all(|(other, _)| *other != radius) {
             let hash = SpatialHash::new(Self::cell_size(radius));
@@ -269,16 +284,33 @@ impl CandidateGenerator {
         })
     }
 
+    /// The earlier block that most often took a free place since the last accepted particle.
+    pub(super) fn blocker(&self) -> Option<usize> {
+        let blocks = (0..self.blocked.len()).filter(|&block| self.blocked[block] > 0);
+        blocks.max_by_key(|&block| self.blocked[block])
+    }
+
+    /// Whether the last [`MAX_FAILURES`] attempts failed and an earlier block is in the way.
+    pub(super) fn is_stuck(&self) -> bool {
+        self.failures >= MAX_FAILURES && self.blocker().is_some()
+    }
+
     pub(super) fn next(&mut self, prepared: &PreparedInsert) -> Option<InsertCandidate> {
+        self.failures += 1;
         let pos = try_sample_insertion_point(&prepared.region, &mut self.rng)?;
         let radius = prepared
             .radius
             .try_sample(&mut self.rng)
             .expect("PreparedInsert only contains a validated radius specification");
-        if self.find_overlap(&pos, radius, false).is_some()
-            || (self.earlier > 0 && self.find_overlap(&pos, radius, true).is_some())
-        {
+        if self.find_overlap(&pos, radius, false).is_some() {
             return None;
+        }
+        if self.earlier > 0 {
+            if let Some(index) = self.find_overlap(&pos, radius, true) {
+                let block = self.starts.partition_point(|&start| start <= index) - 1;
+                self.blocked[block] += 1;
+                return None;
+            }
         }
         let mut vel = prepared.velocity_base;
         if let Some(normal) = &prepared.velocity_normal {
@@ -291,6 +323,8 @@ impl CandidateGenerator {
         let own = lists.find(|(radius, _)| *radius == prepared.max_radius);
         let (_, hash) = own.expect("each block has a list");
         hash.insert(index, &pos);
+        self.failures = 0;
+        self.blocked.fill(0);
         self.positions.push(pos);
         self.radii.push(radius);
         Some(InsertCandidate { pos, radius, vel })

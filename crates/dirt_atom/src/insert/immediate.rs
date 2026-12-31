@@ -206,8 +206,10 @@ pub fn dem_insert_atoms(
             let mut max_tag = (-comm.all_reduce_min_f64(-local_max_tag)) as u32;
             // One overlap check for all random blocks.
             let mut candidates: Option<CandidateGenerator> = None;
+            // How error messages call the random blocks so far.
+            let mut names: Vec<String> = Vec::new();
 
-            for insert in inserts {
+            for (index, insert) in inserts.iter().enumerate() {
                 if insert.source == "file" {
                     // ── File-based insertion ──
                     insert_from_file(
@@ -273,6 +275,11 @@ pub fn dem_insert_atoms(
                             material_table.poisson_ratio[prepared.mat_idx as usize]
                         );
                     }
+                    let radius = match prepared.radius {
+                        RadiusSpec::Fixed(radius) => format!("radius {radius}"),
+                        _ => format!("radii up to {}", prepared.max_radius),
+                    };
+                    names.push(format!("block {} ({mat_name}, {radius})", index + 1));
                     let candidates = match &mut candidates {
                         Some(candidates) => {
                             candidates.restart(&prepared, prepared.seed, START_SPACING);
@@ -289,7 +296,7 @@ pub fn dem_insert_atoms(
                     let mut inserted = 0u32;
                     let mut attempts = 0u64;
                     let max_attempts = count as u64 * 1_000_000;
-                    while inserted < count && attempts < max_attempts {
+                    while inserted < count && attempts < max_attempts && !candidates.is_stuck() {
                         attempts += 1;
                         let Some(candidate) = candidates.next(&prepared) else {
                             continue;
@@ -307,6 +314,17 @@ pub fn dem_insert_atoms(
                             );
                         }
                         inserted += 1;
+                    }
+                    // Every rank places the same particles, so all of them stop here.
+                    if let (true, Some(other)) = (inserted < count, candidates.blocker()) {
+                        panic!(
+                            "[[particles.insert]] {} found room for only {inserted} of {count} \
+                             particles, because {} is in the way. Move or enlarge its region, or \
+                             reduce the count of one of them. Two blocks may place particles in \
+                             contact, but not closer than {START_SPACING} contact distances.",
+                            names[names.len() - 1],
+                            names[other],
+                        );
                     }
                     if inserted < count && comm.rank() == 0 {
                         eprintln!(

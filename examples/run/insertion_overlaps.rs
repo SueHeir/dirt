@@ -4,7 +4,7 @@
 
 use dirt_core::prelude::*;
 use std::collections::BTreeMap;
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CASE: &str = "INSERTION_CONFIG";
@@ -32,7 +32,18 @@ region = {{ type = "block", min = [{low}, {low}, {low}], max = [{high}, {high}, 
     )
 }
 
-fn insert(blocks: &str, boundary: &str, [x, y, z]: [usize; 3]) -> Spheres {
+fn insert(blocks: &str, boundary: &str, grid: [usize; 3]) -> Spheres {
+    let (output, spheres) = start(blocks, boundary, grid);
+    assert!(output.status.success(), "{}", messages(&output));
+    spheres
+}
+
+fn messages(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Starts a run of one step; there are no particles if it stops early.
+fn start(blocks: &str, boundary: &str, [x, y, z]: [usize; 3]) -> (Output, Spheres) {
     let config = format!(
         r#"
 [comm]
@@ -87,14 +98,9 @@ steps = 1
         .env("INSERTION_OUTPUT", &dir)
         .output()
         .expect("start the child simulation");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let mut spheres = Spheres::new();
     for rank in 0..ranks {
-        let text = std::fs::read_to_string(dir.join(rank.to_string())).unwrap();
+        let text = std::fs::read_to_string(dir.join(rank.to_string())).unwrap_or_default();
         for line in text.lines() {
             let row: Vec<f64> = line.split(' ').map(|x| x.parse().unwrap()).collect();
             let sphere = row[1..].try_into().unwrap();
@@ -102,7 +108,7 @@ steps = 1
         }
     }
     std::fs::remove_dir_all(&dir).unwrap();
-    spheres
+    (output, spheres)
 }
 
 #[test]
@@ -207,4 +213,54 @@ fn a_second_block_may_press_its_particle_against_the_first() {
     let pair = insert(&(spot(0.02) + &spot(0.02 + step)), "periodic", [1, 1, 1]);
     assert_eq!(pair.len(), 2);
     assert!(closest(&pair, true) < 1.0);
+}
+
+#[test]
+fn a_block_that_another_one_leaves_no_room_stops_the_run() {
+    let spot = |x: f64| block(1, 0.001, [x, x + 1.0e-9]);
+    let pair = spot(0.02) + &spot(0.02 + 0.85 * 0.002 / 3.0_f64.sqrt());
+    let inside = [0.01, 0.03];
+    let elsewhere = block(5, 0.0005, [0.001, 0.005]);
+    let full = elsewhere + &block(400, 0.001, inside) + &block(2000, 0.0015, inside);
+    for &grid in LAYOUTS {
+        for (blocks, expected) in [
+            (
+                &pair,
+                &[
+                    "block 2 (glass, radius 0.001)",
+                    "only 0 of 1 particles",
+                    "block 1 (glass, radius 0.001)",
+                ],
+            ),
+            (
+                &full,
+                &[
+                    "block 3 (glass, radius 0.0015)",
+                    "of 2000 particles",
+                    "block 2 (glass, radius 0.001)",
+                ],
+            ),
+        ] {
+            let (output, spheres) = start(blocks, "periodic", grid);
+            let text = messages(&output);
+            assert!(!output.status.success(), "{grid:?}: {text}");
+            assert!(spheres.is_empty(), "{grid:?}");
+            for part in expected {
+                assert!(text.contains(part), "{grid:?}: no {part:?} in {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_block_that_is_too_full_by_itself_only_warns() {
+    let spot = block(2, 0.001, [0.02, 0.02 + 1.0e-9]);
+    let far = block(5, 0.001, [0.002, 0.012]);
+    for (blocks, placed) in [(spot.clone(), 1), (far + &spot, 6)] {
+        let (output, spheres) = start(&blocks, "periodic", [1, 1, 1]);
+        let text = messages(&output);
+        assert!(output.status.success(), "{text}");
+        assert_eq!(spheres.len(), placed);
+        assert!(text.contains("Could only insert 1/2 particles"), "{text}");
+    }
 }
