@@ -107,6 +107,10 @@ name = "later_insertion"
 path = "examples/run/later_insertion.rs"
 
 [[test]]
+name = "time_limit"
+path = "examples/run/time_limit_tests.rs"
+
+[[test]]
 name = "bond_creation"
 path = "examples/bond_mpi_drift/bond_creation.rs"
 
