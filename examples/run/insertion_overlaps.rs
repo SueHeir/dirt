@@ -174,9 +174,9 @@ fn assert_no_overlap(blocks: &str, count: usize, limit: f64) {
 fn blocks_with_one_region_and_seed_do_not_overlap() {
     let inside = [0.002, 0.038];
     let equal = block(100, 0.001, inside).repeat(2);
-    assert_no_overlap(&equal, 200, 0.999);
+    assert_no_overlap(&equal, 200, 0.9995);
     let mixed = block(400, 0.0005, inside) + &block(40, 0.002, inside);
-    assert_no_overlap(&mixed, 440, 0.999);
+    assert_no_overlap(&mixed, 440, 0.9995);
 }
 
 #[test]

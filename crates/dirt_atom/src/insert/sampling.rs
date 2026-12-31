@@ -199,7 +199,7 @@ pub(super) struct CandidateGenerator {
 pub(super) const BLOCK_SPACING: f64 = 1.1;
 
 /// The same between blocks at the start, which may press a pair together on purpose.
-pub(super) const START_SPACING: f64 = 0.999;
+pub(super) const START_SPACING: f64 = 0.9995;
 
 impl CandidateGenerator {
     pub(super) fn new(
