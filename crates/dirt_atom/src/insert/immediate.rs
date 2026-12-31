@@ -1,5 +1,4 @@
 use super::*;
-use soil_core::{ParticlesWith, Read};
 
 /// Typed initialization record for a newly-created DEM SoA row. The store owns
 /// structural synchronization; this record only supplies DIRT-specific values.
@@ -87,6 +86,11 @@ pub(super) fn owns_position(domain: &Domain, pos: &[f64; 3]) -> bool {
     (0..3).all(|d| pos[d] >= domain.sub_domain_low[d] && pos[d] < domain.sub_domain_high[d])
 }
 
+/// Whether `pos` lies inside the whole box, so that one rank owns it.
+pub(super) fn is_in_box(domain: &Domain, pos: &[f64; 3]) -> bool {
+    (0..3).all(|d| pos[d] >= domain.boundaries_low[d] && pos[d] < domain.boundaries_high[d])
+}
+
 // ── Helper: resolve material index ──────────────────────────────────────────
 
 pub(super) fn resolve_material(material_table: &MaterialTable, name: &str) -> Result<u32, String> {
@@ -157,22 +161,6 @@ pub(super) fn lookup_material_for_type(
 
 // ── Setup system: dem_insert_atoms ──────────────────────────────────────────
 
-/// Why a block at the start is incomplete, until it is known whether a checkpoint replaces it.
-#[derive(Default)]
-pub struct IncompleteStart(Option<String>);
-
-/// Stops every rank if a block at the start is incomplete and no checkpoint was loaded.
-pub(super) fn require_complete_start(
-    comm: Res<CommResource>,
-    particles: ParticlesWith<'_, Read<DemAtom>>,
-    mut incomplete: ResMut<IncompleteStart>,
-) {
-    if let Some(message) = incomplete.0.take() {
-        let loaded = particles.with(|dem| f64::from(u8::from(dem.was_loaded())));
-        assert!(comm.all_reduce_sum_f64(loaded) > 0.0, "{message}");
-    }
-}
-
 /// Setup system that processes all `[[particles.insert]]` blocks at simulation start.
 ///
 /// For each block: immediate random insertion places particles with overlap checking,
@@ -188,9 +176,12 @@ pub fn dem_insert_atoms(
     run_config: Res<RunConfig>,
     scheduler_manager: Res<SchedulerManager>,
     mut rate_state: ResMut<RateInsertState>,
-    incomplete: Option<ResMut<IncompleteStart>>,
+    report: Option<ResMut<StartReport>>,
 ) {
-    let mut incomplete = incomplete.filter(|_| scheduler_manager.index == 0);
+    let mut unprinted = StartReport::default();
+    let mut report = report;
+    let has_plugin = report.is_some();
+    let report = report.as_deref_mut().unwrap_or(&mut unprinted);
     let index = scheduler_manager.index;
 
     // Determine if this stage should insert particles:
@@ -231,7 +222,7 @@ pub fn dem_insert_atoms(
             for (index, insert) in inserts.iter().enumerate() {
                 if insert.source == "file" {
                     // ── File-based insertion ──
-                    insert_from_file(
+                    let loaded = insert_from_file(
                         insert,
                         &mut atom,
                         &registry,
@@ -240,6 +231,20 @@ pub fn dem_insert_atoms(
                         &mut max_tag,
                     )
                     .expect("file insertion was fully parsed during fallible plugin preflight");
+                    if comm.rank() == 0 {
+                        let kept = kept_of(loaded.kept, loaded.total);
+                        println!(
+                            "DemAtomInsert: loaded {kept} particles from {}",
+                            loaded.source
+                        );
+                    }
+                    let name = format!(
+                        "[[particles.insert]] block {} ({})",
+                        index + 1,
+                        loaded.source
+                    );
+                    let dropped = loaded.total - loaded.kept;
+                    report.warn_if_outside(&name, dropped, loaded.total, "particles");
                 } else if is_rate_insert_config(insert) {
                     // ── Rate-based: register for runtime insertion ──
                     let mat_name = insert.material.as_deref().expect(
@@ -257,16 +262,19 @@ pub fn dem_insert_atoms(
                             .expect(
                                 "rate insertion was validated during fallible plugin preflight",
                             );
-                    println!(
-                        "DemAtomInsert: registering rate-based insertion for material '{}' (rate={}/every {})",
-                        mat_name,
-                        rate,
-                        insert.rate_interval.unwrap_or(1),
-                    );
+                    if comm.rank() == 0 {
+                        println!(
+                            "DemAtomInsert: registering rate-based insertion for material '{}' (rate={}/every {})",
+                            mat_name,
+                            rate,
+                            insert.rate_interval.unwrap_or(1),
+                        );
+                    }
                     rate_state.entries.push(RateInsertEntry {
                         config: insert.clone(),
                         prepared,
                         total_inserted: 0,
+                        dropped_reported: false,
                     });
                 } else {
                     // ── Immediate random insertion (deterministic, born-in-owner) ──
@@ -283,22 +291,8 @@ pub fn dem_insert_atoms(
                         "[[particles.insert]]",
                     )
                     .expect("random insertion was validated during fallible plugin preflight");
-                    if comm.rank() == 0 {
-                        println!(
-                            "DemAtomInsert: inserting {} particles of material '{}' (r={}, rho={}, E={}, nu={})",
-                            count,
-                            mat_name,
-                            prepared.max_radius,
-                            prepared.density,
-                            material_table.youngs_mod[prepared.mat_idx as usize],
-                            material_table.poisson_ratio[prepared.mat_idx as usize]
-                        );
-                    }
-                    let radius = match prepared.radius {
-                        RadiusSpec::Fixed(radius) => format!("radius {radius}"),
-                        _ => format!("radii up to {}", prepared.max_radius),
-                    };
-                    names.push(format!("block {} ({mat_name}, {radius})", index + 1));
+                    let size = size_name(&prepared);
+                    names.push(format!("block {} ({mat_name}, {size})", index + 1));
                     let candidates = match &mut candidates {
                         Some(candidates) => {
                             candidates.restart(&prepared, prepared.seed, START_SPACING);
@@ -313,10 +307,17 @@ pub fn dem_insert_atoms(
                     };
 
                     let mut inserted = 0u32;
+                    let mut dropped = 0u32;
                     let mut attempts = 0u64;
                     let max_attempts = count as u64 * 1_000_000;
                     while inserted < count && attempts < max_attempts && !candidates.is_stuck() {
                         attempts += 1;
+                        if is_long_placement(attempts) && comm.rank() == 0 {
+                            println!(
+                                "DemAtomInsert: still placing particles of material '{mat_name}', \
+                                 {inserted} of {count} so far"
+                            );
+                        }
                         let Some(candidate) = candidates.next(&prepared) else {
                             continue;
                         };
@@ -332,8 +333,22 @@ pub fn dem_insert_atoms(
                                 candidate.particle(&prepared, tag),
                             );
                         }
+                        dropped += u32::from(!is_in_box(&domain, &candidate.pos));
                         inserted += 1;
                     }
+                    if comm.rank() == 0 {
+                        println!(
+                            "DemAtomInsert: inserted {} particles of material '{}' (r={}, rho={}, E={}, nu={})",
+                            kept_of(inserted - dropped, count),
+                            mat_name,
+                            prepared.max_radius,
+                            prepared.density,
+                            material_table.youngs_mod[prepared.mat_idx as usize],
+                            material_table.poisson_ratio[prepared.mat_idx as usize]
+                        );
+                    }
+                    let name = format!("[[particles.insert]] {}", names[names.len() - 1]);
+                    report.warn_if_outside(&name, dropped, inserted, "particles");
                     // Every rank places the same particles, so all of them stop here.
                     if let (true, Some(other)) = (inserted < count, candidates.blocker()) {
                         let message = format!(
@@ -344,22 +359,23 @@ pub fn dem_insert_atoms(
                             names[names.len() - 1],
                             names[other],
                         );
-                        let Some(incomplete) = &mut incomplete else {
-                            panic!("{message}");
-                        };
-                        incomplete.0.get_or_insert(message);
+                        assert!(has_plugin && scheduler_manager.index == 0, "{message}");
+                        report.blocked.get_or_insert(message);
                         continue;
                     }
-                    if inserted < count && comm.rank() == 0 {
-                        eprintln!(
-                            "WARNING: Could only insert {}/{} particles after {} attempts. \
-                             Increase domain size or reduce particle count.",
-                            inserted, count, max_attempts
-                        );
-                    }
+                    report.warn_if_full(&name, inserted, count, "particles");
                 }
             }
         }
+    }
+    unprinted.print(&comm);
+}
+
+/// How messages call the particle size of a random block.
+pub(super) fn size_name(prepared: &PreparedInsert) -> String {
+    match prepared.radius {
+        RadiusSpec::Fixed(radius) => format!("radius {radius}"),
+        _ => format!("radii up to {}", prepared.max_radius),
     }
 }
 
@@ -372,7 +388,7 @@ pub(super) fn insert_from_file(
     material_table: &MaterialTable,
     domain: &Domain,
     max_tag: &mut u32,
-) -> Result<(), InsertFileError> {
+) -> Result<Loaded, InsertFileError> {
     let file_path = insert
         .file
         .as_deref()

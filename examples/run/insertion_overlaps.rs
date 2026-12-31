@@ -267,7 +267,7 @@ fn a_block_that_is_too_full_by_itself_only_warns() {
         let text = messages(&output);
         assert!(output.status.success(), "{text}");
         assert_eq!(spheres.len(), placed);
-        assert!(text.contains("Could only insert 1/2 particles"), "{text}");
+        assert!(text.contains("only 1 of 2 particles fit"), "{text}");
     }
 }
 

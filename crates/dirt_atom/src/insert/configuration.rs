@@ -270,6 +270,8 @@ pub struct RateInsertEntry {
     pub(super) prepared: PreparedInsert,
     /// Running count of particles inserted so far by this entry.
     pub total_inserted: u32,
+    /// Whether the warning about particles outside the box has been given.
+    pub(super) dropped_reported: bool,
 }
 
 /// Resource holding all active rate-based insertion entries.

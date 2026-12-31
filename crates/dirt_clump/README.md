@@ -184,6 +184,9 @@ A clump that could overlap its own image, because it is longer than a periodic b
 run. With `random_orientation` its full length must fit along every periodic axis. Clumps added
 by your own code with `insert_clump`, and a box that shrinks later, are not checked.
 
+Clumps whose centre lies beyond a fixed face are dropped, and a block may be too full for all its
+clumps. A warning before the first step gives the numbers.
+
 ## Usage
 
 ```rust

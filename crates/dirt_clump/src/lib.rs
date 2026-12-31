@@ -205,7 +205,10 @@ use soil_print::{check_stage_end_save, write_restart, RestartConfig};
 #[cfg(feature = "mpi_backend")]
 use soil_core::CommTopology;
 
-use dirt_atom::{BodyMass, CentralForce, DemAtom, PeriodicBox, SpatialHash};
+use dirt_atom::{
+    is_long_placement, kept_of, BodyMass, CentralForce, DemAtom, PeriodicBox, SpatialHash,
+    StartReport,
+};
 use dirt_schedule::{
     CLUMP_EXCHANGE, CLUMP_FINAL_INTEGRATION, CLUMP_FORCE_AGGREGATION, CLUMP_GHOST_CUTOFF,
     CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_LOST_ATOM_CHECK, CLUMP_PBC,
@@ -1296,6 +1299,8 @@ struct Inserted {
     spheres: Vec<([f64; 3], f64)>,
     next_tag: u32,
     next_body: u32,
+    /// Whether this rank prints messages.
+    prints: bool,
 }
 
 impl Inserted {
@@ -1326,6 +1331,7 @@ impl Inserted {
                 .collect(),
             next_tag: max_tag as u32 + 1,
             next_body: comm.all_reduce_sum_f64(bodies.bodies.len() as f64) as u32 + 1,
+            prints: comm.rank() == 0,
         }
     }
 }
@@ -1466,6 +1472,7 @@ fn clump_insert_atoms(
     clump_config: Res<ClumpTopConfig>,
     material_table: Res<dirt_atom::MaterialTable>,
     scheduler_manager: Res<SchedulerManager>,
+    mut report: Option<ResMut<StartReport>>,
 ) {
     // Setup systems re-run at the start of every `[[run]]` stage. Clumps must be
     // inserted only once, at the first stage — otherwise each subsequent stage
@@ -1481,8 +1488,11 @@ fn clump_insert_atoms(
         None => return,
     };
 
+    // Only the plugin that inserts single particles prints the report.
+    let mut unprinted = StartReport::default();
+    let report = report.as_deref_mut().unwrap_or(&mut unprinted);
     let mut placed = Inserted::gather(&comm, &atoms, &body_store);
-    for insert in inserts {
+    for (index, insert) in inserts.iter().enumerate() {
         let def = clump_registry.find(&insert.definition).unwrap_or_else(|| {
             panic!(
                 "Clump definition '{}' not found. Available: {:?}",
@@ -1562,19 +1572,8 @@ fn clump_insert_atoms(
             ],
         });
 
-        if comm.rank() == 0 {
-            println!(
-                "ClumpInsert: inserting {} '{}' clumps (eff_r={:.4}mm, rho={}, mat='{}')",
-                insert.count,
-                insert.definition,
-                eff_radius * 1000.0,
-                insert.density,
-                insert.material,
-            );
-        }
-
         let mut rng = clump_insert_rng(insert);
-        let inserted = insert_clumps_with_rng(
+        let (inserted, dropped) = insert_clumps_with_rng(
             &mut atoms,
             &registry,
             &mut body_store,
@@ -1590,15 +1589,25 @@ fn clump_insert_atoms(
             &mut rng,
         );
 
-        if inserted < insert.count && comm.rank() == 0 {
-            eprintln!(
-                "WARNING: Could only insert {}/{} clumps after {} attempts.",
-                inserted,
-                insert.count,
-                insert.count as u64 * 1_000_000
+        if comm.rank() == 0 {
+            println!(
+                "ClumpInsert: inserted {} '{}' clumps (eff_r={:.4}mm, rho={}, mat='{}')",
+                kept_of(inserted - dropped, insert.count),
+                insert.definition,
+                eff_radius * 1000.0,
+                insert.density,
+                insert.material,
             );
         }
+        let name = format!(
+            "[[clump.insert]] block {} ('{}')",
+            index + 1,
+            insert.definition
+        );
+        report.warn_if_outside(&name, dropped, inserted, "clumps");
+        report.warn_if_full(&name, inserted, insert.count, "clumps");
     }
+    unprinted.print(&comm);
 }
 
 fn clump_insert_rng(insert: &ClumpInsertConfig) -> StdRng {
@@ -1620,17 +1629,24 @@ fn insert_clumps_with_rng<R: Rng>(
     domain: &Domain,
     owns: impl Fn([f64; 3]) -> bool,
     rng: &mut R,
-) -> u32 {
+) -> (u32, u32) {
     let min_sep = 2.0 * eff_radius * 1.05; // 5% margin
     let mut com_positions: Vec<[f64; 3]> = Vec::new();
     let mut com_cells = SpatialHash::new(min_sep);
     let mut spheres = SphereCells::new(domain, placed, def, cutoff_padding, eff_radius);
     let mut inserted = 0u32;
+    let mut dropped = 0u32;
     let mut attempts = 0u64;
     let max_attempts = insert.count as u64 * 1_000_000;
 
     while inserted < insert.count && attempts < max_attempts {
         attempts += 1;
+        if is_long_placement(attempts) && placed.prints {
+            println!(
+                "ClumpInsert: still placing '{}' clumps, {inserted} of {} so far",
+                insert.definition, insert.count
+            );
+        }
         let pos = region.random_point_inside(rng).unwrap_or_else(|e| {
             panic!("ClumpPlugin preflight should reject invalid insertion regions: {e}")
         });
@@ -1715,9 +1731,15 @@ fn insert_clumps_with_rng<R: Rng>(
         placed.next_body += 1;
         placed.next_tag += def.spheres.len() as u32;
         inserted += 1;
+        // A clump whose centre lies beyond a fixed face is removed before the first step. A
+        // shrink-wrapped box grows around it.
+        dropped += u32::from((0..3).any(|d| {
+            let outside = pos[d] < domain.boundaries_low[d] || pos[d] >= domain.boundaries_high[d];
+            outside && !domain.is_periodic(d) && !domain.is_shrink_wrap(d)
+        }));
     }
 
-    inserted
+    (inserted, dropped)
 }
 
 // ── Clump insertion helper ──────────────────────────────────────────────────
@@ -2164,7 +2186,7 @@ material = "glass"
         let comm = CommResource(Box::new(SingleProcessComm::new()));
         let mut placed = Inserted::gather(&comm, &atoms, &bodies);
 
-        let inserted = insert_clumps_with_rng(
+        let (inserted, _) = insert_clumps_with_rng(
             &mut atoms,
             &registry,
             &mut bodies,

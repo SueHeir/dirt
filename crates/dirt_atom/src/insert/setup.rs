@@ -69,7 +69,7 @@ density = 2500.0
         require_checkpoint_loader(app, "DemAtomInsertPlugin");
         app.add_resource(RateInsertState::default());
         app.add_resource(TimestepLimits::default());
-        app.add_resource(IncompleteStart::default());
+        app.add_resource(StartReport::default());
         // Insertion must run AFTER domain decomposition so each rank's subdomain
         // bounds (sub_domain_low/high) are populated before atoms are placed —
         // parallel insertion filters candidates against those bounds.
@@ -78,13 +78,17 @@ density = 2500.0
             ScheduleSetupSet::Setup,
         )
         .add_setup_system(
-            require_complete_start.run_if(first_stage_only()),
+            check_start.run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
         )
         .add_setup_system(calculate_delta_time, ScheduleSetupSet::PostSetup)
         .add_setup_system(
             resume_rate_insertion.run_if(first_stage_only()),
             ScheduleSetupSet::PostSetup,
+        )
+        .add_update_system(
+            print_start_report.before(dem_rate_insert),
+            ParticleSimScheduleSet::PreInitialIntegration,
         )
         .add_update_system(
             dem_rate_insert,
@@ -306,6 +310,7 @@ pub(super) fn validate_file_insert(
         &Domain::default(),
         &mut max_tag,
     )
+    .map(|_| ())
 }
 
 fn has_rate_blocks(rate_state: Res<RateInsertState>) -> bool {

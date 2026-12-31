@@ -58,6 +58,7 @@ mod configuration;
 mod immediate;
 mod rate;
 mod readers;
+mod report;
 mod sampling;
 mod setup;
 mod timestep;
@@ -65,6 +66,7 @@ mod timestep;
 use configuration::*;
 use immediate::*;
 use readers::*;
+use report::*;
 use sampling::*;
 
 pub use configuration::{
@@ -72,6 +74,7 @@ pub use configuration::{
 };
 pub use immediate::dem_insert_atoms;
 pub use rate::dem_rate_insert;
+pub use report::{is_long_placement, kept_of, StartReport};
 pub use sampling::{PeriodicBox, SpatialHash};
 pub use setup::{require_checkpoint_loader, DemAtomInsertPlugin};
 pub use timestep::{spring_timestep, TimestepLimits};

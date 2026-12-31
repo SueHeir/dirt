@@ -1,7 +1,7 @@
 //! Runs a child process of a test with a time limit; included by tests that expect MPI errors.
 
 use std::fs::File;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ pub fn output(command: &mut Command) -> Output {
     let paths = [path("out"), path("err")];
     let [out, err] = paths.clone().map(|path| File::create(path).unwrap());
     let mut child = command
+        .stdin(Stdio::null())
         .stdout(out)
         .stderr(err)
         .spawn()
@@ -32,7 +33,10 @@ pub fn output(command: &mut Command) -> Output {
             break Some(status);
         }
         if start.elapsed() > LIMIT {
-            child.kill().unwrap();
+            // A working `mpirun` ends its ranks on SIGTERM; one that hangs needs SIGKILL.
+            let _ = Command::new("kill").arg(child.id().to_string()).status();
+            std::thread::sleep(Duration::from_secs(5));
+            let _ = child.kill();
             child.wait().unwrap();
             break None;
         }

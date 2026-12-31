@@ -113,6 +113,7 @@ fn run_rate_blocks(
             prepared: prepare_random_insert(&config, &materials, &domain, "rate").unwrap(),
             config,
             total_inserted: 0,
+            dropped_reported: false,
         })
         .collect();
     let mut app = App::new();
@@ -561,9 +562,10 @@ fn production_rate_insert_partitions_exact_deterministic_tag_rows_and_cleans_lat
         "fixed-seed production rows/tags must be rank-count invariant"
     );
     for (_, pos) in &partitioned {
+        let pos = pos.map(|x| x as f64);
         assert_eq!(
-            owns_position(&unit_domain(0.0, 0.5), pos) as u8
-                + owns_position(&unit_domain(0.5, 1.0), pos) as u8,
+            owns_position(&unit_domain(0.0, 0.5), &pos) as u8
+                + owns_position(&unit_domain(0.5, 1.0), &pos) as u8,
             1
         );
     }
@@ -1174,7 +1176,7 @@ fn csv_velocities(name: &str, extra: &str) -> Result<Vec<[Real; 3]>, InsertFileE
         &mut 0,
     );
     std::fs::remove_file(&file).unwrap();
-    result.map(|()| atoms.vel.to_vec())
+    result.map(|_| atoms.vel.to_vec())
 }
 
 #[test]

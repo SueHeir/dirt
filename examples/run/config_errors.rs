@@ -372,7 +372,7 @@ radius = 0.001
         "valid insertion config should run, stderr:\n{stderr}"
     );
     assert!(
-        stdout.contains("DemAtomInsert: inserting 1 particles"),
+        stdout.contains("DemAtomInsert: inserted 1 particles"),
         "stdout should show the valid insert path ran, got:\n{stdout}"
     );
 }
@@ -402,7 +402,7 @@ seed = 2
         "immediate and rate insertion candidate generation should run, stderr:\n{stderr}"
     );
     assert!(
-        stdout.contains("DemAtomInsert: inserting 1 particles"),
+        stdout.contains("DemAtomInsert: inserted 1 particles"),
         "stdout should show immediate candidate generation, got:\n{stdout}"
     );
     assert!(

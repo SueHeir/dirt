@@ -1,5 +1,13 @@
 use super::*;
 
+/// What a file block added on all ranks.
+pub(super) struct Loaded {
+    pub(super) kept: u32,
+    pub(super) total: u32,
+    /// How messages call the file.
+    pub(super) source: String,
+}
+
 pub(super) fn read_csv_particles(
     insert: &InsertConfig,
     file_path: &str,
@@ -8,7 +16,7 @@ pub(super) fn read_csv_particles(
     material_table: &MaterialTable,
     domain: &Domain,
     max_tag: &mut u32,
-) -> Result<(), InsertFileError> {
+) -> Result<Loaded, InsertFileError> {
     if insert.velocity.is_some() {
         return Err(InsertFileError::RandomVelocity);
     }
@@ -56,7 +64,7 @@ pub(super) fn read_csv_particles(
     };
 
     let reader = BufReader::new(file);
-    let mut count = 0u32;
+    let (mut kept, mut total) = (0u32, 0u32);
 
     for (line_num, line) in reader.lines().enumerate() {
         let line = line.map_err(|e| InsertFileError::FileRead {
@@ -134,6 +142,8 @@ pub(super) fn read_csv_particles(
 
         // Tag advances for every file particle (keeps tags globally consistent
         // across ranks); the atom is only stored if it lies in this subdomain.
+        total += 1;
+        kept += u32::from(is_in_box(domain, &[x, y, z]));
         if owns_position(domain, &[x, y, z]) {
             insert_single_particle(
                 atom,
@@ -148,16 +158,15 @@ pub(super) fn read_csv_particles(
                     tag: *max_tag,
                 },
             );
-            count += 1;
         }
         *max_tag += 1;
     }
 
-    println!(
-        "DemAtomInsert: loaded {} local particles from CSV '{}'",
-        count, file_path
-    );
-    Ok(())
+    Ok(Loaded {
+        kept,
+        total,
+        source: format!("CSV '{file_path}'"),
+    })
 }
 
 pub(super) fn read_lammps_dump_particles(
@@ -168,7 +177,7 @@ pub(super) fn read_lammps_dump_particles(
     material_table: &MaterialTable,
     domain: &Domain,
     max_tag: &mut u32,
-) -> Result<(), InsertFileError> {
+) -> Result<Loaded, InsertFileError> {
     let mat_name = insert
         .material
         .as_deref()
@@ -205,7 +214,7 @@ pub(super) fn read_lammps_dump_particles(
     let mut n_atoms: usize = 0;
     let mut column_names: Vec<String> = Vec::new();
     let mut reading_atoms = false;
-    let mut count = 0u32;
+    let (mut kept, mut total) = (0u32, 0u32);
 
     // Helper to find column index by name
     let find_col =
@@ -322,6 +331,8 @@ pub(super) fn read_lammps_dump_particles(
             };
             let cutoff_padding = material_table.liquid_bridge_cutoff_padding(row_mat_idx);
 
+            total += 1;
+            kept += u32::from(is_in_box(domain, &[x, y, z]));
             if owns_position(domain, &[x, y, z]) {
                 insert_single_particle(
                     atom,
@@ -336,18 +347,17 @@ pub(super) fn read_lammps_dump_particles(
                         tag: *max_tag,
                     },
                 );
-                count += 1;
             }
             *max_tag += 1;
         }
     }
 
     let _ = n_atoms; // used for format validation if needed
-    println!(
-        "DemAtomInsert: loaded {} local particles from LAMMPS dump '{}'",
-        count, file_path
-    );
-    Ok(())
+    Ok(Loaded {
+        kept,
+        total,
+        source: format!("LAMMPS dump '{file_path}'"),
+    })
 }
 
 /// Parse a field from a LAMMPS data file, with a user-friendly error on failure.
@@ -377,7 +387,7 @@ pub(super) fn read_lammps_data_particles(
     material_table: &MaterialTable,
     domain: &Domain,
     max_tag: &mut u32,
-) -> Result<(), InsertFileError> {
+) -> Result<Loaded, InsertFileError> {
     let mat_name = insert
         .material
         .as_deref()
@@ -590,11 +600,13 @@ pub(super) fn read_lammps_data_particles(
     }
 
     // Insert all parsed atoms (only those owned by this subdomain).
-    let mut count = 0usize;
+    let (mut kept, mut total) = (0u32, 0u32);
     for pa in parsed_atoms {
         let vel = velocity_map.get(&pa.id).copied().unwrap_or([0.0; 3]);
         let row_mat_idx = lookup_material_for_type(pa.atom_type, type_index_map.as_ref(), mat_idx);
         let cutoff_padding = material_table.liquid_bridge_cutoff_padding(row_mat_idx);
+        total += 1;
+        kept += u32::from(is_in_box(domain, &pa.pos));
         if owns_position(domain, &pa.pos) {
             insert_single_particle(
                 atom,
@@ -609,14 +621,13 @@ pub(super) fn read_lammps_data_particles(
                     tag: *max_tag,
                 },
             );
-            count += 1;
         }
         *max_tag += 1;
     }
 
-    println!(
-        "DemAtomInsert: loaded {} local particles from LAMMPS data file '{}' (style: {})",
-        count, file_path, atom_style
-    );
-    Ok(())
+    Ok(Loaded {
+        kept,
+        total,
+        source: format!("LAMMPS data file '{file_path}' (style: {atom_style})"),
+    })
 }

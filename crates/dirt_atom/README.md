@@ -21,10 +21,12 @@ particle insertion for Discrete Element Method (DEM) simulations on the SOIL sub
   Randomly placed particles of one block are at least 1.1 contact distances apart. Blocks at the
   start keep 0.9995 contact distances from each other, so two blocks can press a pair together
   on purpose; rate blocks of one step keep 1.1. The run stops if an earlier block leaves a block
-  at the start no room for all its particles. A block that is too full by itself only warns.
-  Across periodic faces, also of a sheared box, particles do not overlap, but may be closer than
-  1.1. Particles from files, and those already present when a later stage or a rate block
-  inserts, are not checked.
+  at the start no room for all its particles. A block that is too full by itself only warns,
+  before the first step, with the requested and the placed number. Across periodic faces, also
+  of a sheared box, particles do not overlap, but may be closer than 1.1. Particles from files,
+  and those already present when a later stage or a rate block inserts, are not checked.
+  Particles outside the box are dropped, also in a periodic box; a warning gives their number,
+  for a `rate` block once.
 - **`RadiusSpec`** — Fixed radius or statistical distribution (uniform, gaussian, lognormal,
   discrete).
 

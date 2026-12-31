@@ -159,6 +159,7 @@ pub fn dem_rate_insert(
         };
 
         let mut inserted = 0u32; // accepted globally
+        let mut dropped = 0u32; // of these, outside the box
         let mut local_inserted = 0u32; // stored on this rank
         let mut attempts = 0u32;
         let max_attempts = to_insert * 100;
@@ -177,11 +178,26 @@ pub fn dem_rate_insert(
                 insert_single_particle(&mut atom, &registry, candidate.particle(prepared, tag));
                 local_inserted += 1;
             }
+            dropped += u32::from(!is_in_box(&domain, &candidate.pos));
             inserted += 1;
         }
 
-        rate_state.entries[entry_idx].total_inserted += inserted;
+        let entry = &mut rate_state.entries[entry_idx];
+        entry.total_inserted += inserted;
         let _ = local_inserted;
+        if dropped > 0 && !entry.dropped_reported {
+            entry.dropped_reported = true;
+            if comm.rank() == 0 {
+                let material = entry.config.material.as_deref().unwrap_or_default();
+                let size = size_name(&entry.prepared);
+                let block = format!("rate block {} ({material}, {size})", entry_idx + 1);
+                let warning = outside_warning(&block, dropped, inserted, "particles");
+                eprintln!(
+                    "WARNING: {warning} This was step {step}; later steps are not reported. \
+                     Dropped particles count towards `rate_limit`."
+                );
+            }
+        }
 
         if inserted > 0 {
             // Force full ghost rebuild on EVERY rank if any rank inserted, so the
