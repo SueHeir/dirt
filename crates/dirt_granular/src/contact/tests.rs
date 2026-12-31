@@ -92,6 +92,49 @@ fn interior_boundary_split_matches_single_pass() {
 }
 
 #[test]
+fn packed_cell_virial_matches_overlapped_force() {
+    let run = |overlap: bool| {
+        // A tetrahedron with six interior contacts and no boundary pairs.
+        let mut cell = ParticleFixture::single(ParticleSpec::new(0, [0.0; 3], 0.001));
+        let d = 0.00135;
+        for (tag, pos) in (1..).zip([[d, d, 0.0], [d, 0.0, d], [0.0, d, d]]) {
+            let j = cell.push_particle(ParticleSpec::new(tag, pos, 0.001));
+            for i in 0..j {
+                cell.add_pair((i, j));
+            }
+        }
+        let mut fixture = cell.build();
+        let mut history = ContactHistoryStore::new();
+        history.contacts.resize_with(fixture.atom.len(), Vec::new);
+        fixture.register_atom_data(history);
+        let mut app = fixture.into_app();
+        let mut virial = VirialStress::default();
+        virial.active = true;
+        app.add_resource(virial);
+        if overlap {
+            app.add_resource(dirt_test_utils::make_single_comm());
+            app.add_resource(CommTopology {
+                maxneed: Default::default(),
+                periodic_swap: Default::default(),
+                swap_data: Default::default(),
+                swap_directions: Default::default(),
+            });
+            app.add_resource(CommBuffers::default());
+            app.add_update_system(overlapped_contact_force, ParticleSimScheduleSet::Force);
+        } else {
+            app.add_update_system(hertz_mindlin_contact_force, ParticleSimScheduleSet::Force);
+        }
+        app.organize_systems();
+        app.run();
+        let v = app.get_resource_ref::<VirialStress>().unwrap();
+        [v.xx, v.yy, v.zz, v.xy, v.xz, v.yz]
+    };
+    let standard = run(false);
+    assert!(standard[0] != 0.0);
+    assert_eq!(run(true), standard);
+}
+
+#[test]
 fn fused_contact_repulsive_for_overlap() {
     let radius = 0.001;
     let mut fixture = ParticleFixture::pair(

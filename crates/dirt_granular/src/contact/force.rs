@@ -66,7 +66,7 @@ pub fn overlapped_contact_force(
                 &neighbor,
                 &particles,
                 &material_table,
-                None,
+                virial.as_deref_mut(),
                 ForcePass::Interior,
             );
         };
