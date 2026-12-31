@@ -112,9 +112,7 @@ pub(super) fn resume_rate_insertion(
     }
     let record = share_record(&comm, loaded.unwrap_or_default());
     let Some((&steps_done, counts)) = record.split_first() else {
-        // SOIL resumes with the number of the last step done.
-        rate_state.step_offset = 1;
-        let steps_done = run_state.total_cycle + 1;
+        let steps_done = run_state.total_cycle;
         for (n, entry) in rate_state.entries.iter_mut().enumerate() {
             entry.total_inserted = count_by_schedule(&entry.config, steps_done);
             if entry.total_inserted == 0 {

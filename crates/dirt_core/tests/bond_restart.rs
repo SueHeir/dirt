@@ -163,7 +163,7 @@ fn bonds_first_asked_for_at_a_restart_are_created_once(
 ) {
     let case = Case::new(name);
     let config = config(&case);
-    assert_eq!(bonds(&run(&case, "", false, 101)), []);
+    assert_eq!(bonds(&run(&case, "", false, 1)), []);
     assert_eq!(bonds(&run(&case, "", true, 100)), []);
     assert_eq!(bonds(&run(&case, &config, true, 100)), expected);
     assert_eq!(bonds(&case.app(&config, true, 0)), expected);
