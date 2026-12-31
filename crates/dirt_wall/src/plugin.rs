@@ -25,7 +25,7 @@ use soil_core::{register_atom_data, Config, ParticleSimScheduleSet};
 /// `AtomDataRegistry`, which is what carries wall friction springs across a
 /// rank boundary. Registers three systems:
 ///
-/// - [`wall_move`] — updates wall positions (oscillation, servo, constant velocity)
+/// - [`wall_move`] — updates wall positions using the total load across ranks for servo planes
 /// - [`wall_zero_force_accumulators`] — zeros per-wall force accumulators before force pass
 /// - [`wall_contact_force`] — computes Hertz + damping + adhesion forces for all wall types
 ///

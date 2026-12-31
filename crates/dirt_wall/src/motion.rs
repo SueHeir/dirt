@@ -51,7 +51,7 @@ pub enum WallMotion {
 ///
 /// Runs in [`ParticleSimScheduleSet::PreInitialIntegration`] so walls are moved
 /// *before* the integration step each timestep. Advances `walls.time` by `dt`.
-pub fn wall_move(mut walls: ResMut<Walls>, atoms: Res<Atom>) {
+pub fn wall_move(mut walls: ResMut<Walls>, atoms: Res<Atom>, comm: Option<Res<CommResource>>) {
     let dt = atoms.dt;
     let time = walls.time;
 
@@ -91,7 +91,14 @@ pub fn wall_move(mut walls: ResMut<Walls>, atoms: Res<Atom>) {
                 max_velocity,
                 gain,
             } => {
-                let error = target_force - wall.force_accumulator;
+                // The target is global. Even ranks without contacts must contribute zero.
+                let measured_force = match &comm {
+                    Some(comm) if comm.size() > 1 => {
+                        comm.all_reduce_sum_f64(wall.force_accumulator)
+                    }
+                    _ => wall.force_accumulator,
+                };
+                let error = target_force - measured_force;
                 let vel_mag = (gain * error).clamp(-max_velocity, max_velocity);
                 wall.velocity = [
                     vel_mag * wall.normal_x,

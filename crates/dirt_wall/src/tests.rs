@@ -1781,3 +1781,28 @@ fn static_wall_unaffected_by_motion_systems() {
         "static wall should not move"
     );
 }
+
+#[test]
+fn servo_without_comm_preserves_local_bits() {
+    let mut atoms = Atom::new();
+    atoms.dt = 0.001;
+    let mut plane = make_wall_plane(0.0, 0.0, 0.1, 0.0, 0.0, -1.0);
+    plane.motion = WallMotion::Servo {
+        target_force: 100.0,
+        max_velocity: 0.1,
+        gain: 0.001,
+    };
+    plane.force_accumulator = 73.0;
+    let mut app = App::new();
+    app.add_resource(atoms);
+    app.add_resource(make_walls(vec![plane]));
+    app.add_update_system(wall_move, ParticleSimScheduleSet::PreInitialIntegration);
+    app.organize_systems();
+    app.run();
+
+    let walls = app.get_resource_ref::<Walls>().unwrap();
+    let lid = &walls.planes[0];
+    let velocity = -0.001_f64 * (100.0 - 73.0);
+    assert_eq!(lid.velocity[2].to_bits(), velocity.to_bits());
+    assert_eq!(lid.point_z.to_bits(), (0.1 + velocity * 0.001).to_bits());
+}
