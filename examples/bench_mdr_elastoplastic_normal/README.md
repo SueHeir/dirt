@@ -8,6 +8,8 @@ The DIRT implementation follows LAMMPS's per-side rigid-flat placement for parti
 
 The figure shows the DIRT loading/unloading force-displacement trace overlaid on the LAMMPS-source reference with the tolerance band used by the gate. Current result: PASS.
 
+Until 2026-12-31 the model and this reference both used half of LAMMPS's side modulus `E/(1-nu^2)`, so the gate could not see that elastic contacts were half as stiff as Hertz.
+
 Run:
 
 ```bash

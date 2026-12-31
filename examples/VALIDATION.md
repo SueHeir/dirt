@@ -1068,7 +1068,12 @@ relative or `1e-8 N` absolute.
 
 ![MDR normal force trace](bench_mdr_elastoplastic_normal/plots/mdr_force_trace.png)
 
-Current result: PASS; maximum relative error `3.724e-13`.
+Current result: PASS; maximum relative error `3.721e-13`.
+
+Until 2026-12-31 the model and this reference both used the modulus of the pair, half of the
+`E/(1-nu^2)` that LAMMPS uses for each side, and agreed to `3.724e-13`. Elastic contacts were
+half as stiff as Hertz. The peak force of this trace, set by yield, did not change. A unit test
+now compares the elastic limit with Hertz.
 
 (Contact heat conduction was removed from the codebase, so it is no longer a gap; it
 will need a benchmark when re-added.)
@@ -1152,7 +1157,7 @@ cap) — lives in `crates/dirt_granular/src/contact/tests.rs` (42/42 tests pass)
 | dmt_sjkr_cohesion | DMT pull-off 2πwR* / SJKR area law cπR*δ | analytical (self-consistent) | PASS; adds DMT+SJKR paths & 4/3 model-selection check |
 | liquid_bridge_cohesion | Willett 2000 pendular bridge + wet AoR trend | analytical + qualitative macro trend | PARTIAL; force max relative error 4.24e-13 and dry-off trace byte-identical (PASS); wet-heap trend FAILS since the contact-history fix: +1.25 deg over dry against a 2 deg gate (previously +2.71); one run per case cannot decide it |
 | potyondy_cundall_bpm | Potyondy & Cundall (2004) Table 2 and Fig. 8(a) | digitized published simulation | WITHHELD; the earlier PASS gripped the wrong particles; with correct grips the peak is 1.90 `q_u` with 0 broken bonds, and the specimen is not calibrated to Table 2 |
-| mdr_elastoplastic_normal | LAMMPS MDR pair loading/yield/plastic-unloading trace | LAMMPS source equations | PASS; max relative error 3.724e-13; full LAMMPS apparent-radius/free-surface MDR state intentionally not included |
+| mdr_elastoplastic_normal | LAMMPS MDR pair loading/yield/plastic-unloading trace | LAMMPS source equations | PASS; max relative error 3.721e-13; full LAMMPS apparent-radius/free-surface MDR state intentionally not included |
 | fiber_crossover | Coulomb limit μN | analytical (self-consistent) | PASS; ratio circular vs measured N |
 | bond_fiber_tensile | input Young's modulus via `K_n = E A / L` | analytical (self-consistent) | PASS; fitted E = 1.000050 GPa vs input 1.000001 GPa (0.005% error) |
 | curtis_cantilever | Guo/Curtis flexible-fiber cantilever load curve and profiles | analytical | PASS; tip curve max error 2.795%, deflection profile 2.684%, bending-moment profile 1.636%, 0 broken bonds |

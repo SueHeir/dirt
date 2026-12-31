@@ -134,8 +134,9 @@ def adhesive_force(delta_e, a_shape, e_eff, gamma, b_shape, a_na, a_adh, at_max_
 
 def reference_trace(cfg):
     radius = cfg["radius"]
-    e_eff = 1.0 / (2.0 * (1.0 - cfg["poisson_ratio"] ** 2) / cfg["youngs_mod"])
-    shear_mod = e_eff / (2.0 * (1.0 + cfg["poisson_ratio"]))
+    # LAMMPS GranSubModNormalMDR: Eeff and G of the particle, not of the pair.
+    e_eff = cfg["youngs_mod"] / (1.0 - cfg["poisson_ratio"] ** 2)
+    shear_mod = cfg["youngs_mod"] / (2.0 * (1.0 + cfg["poisson_ratio"]))
     gamma = cfg["surface_energy"]
     y = cfg["yield_stress"]
     n = max(2, int(cfg["points_per_leg"]))

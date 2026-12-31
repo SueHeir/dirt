@@ -144,7 +144,10 @@ pub(super) fn mdr_normal_force(
     }
     let delta_max = stored[TOTAL_DELTAMAX].max(delta);
 
-    let shear_mod = e_eff / (2.0 * (1.0 + poisson));
+    // Each side presses on a rigid flat. With twice the pair modulus on both sides the mean of
+    // the two elastic forces is the Hertz force of the pair, for any radii and materials.
+    let side_modulus = 2.0 * e_eff;
+    let side_shear = 0.5 * side_modulus * (1.0 - poisson);
     let mut total_force = 0.0;
     let mut total_a_contact = 0.0;
 
@@ -193,8 +196,8 @@ pub(super) fn mdr_normal_force(
         let p_y = yield_stress.max(0.0) * (1.75 * (-4.4 * side_delta_max / radius).exp() + 1.0);
 
         if stored[base + YFLAG] == 0.0 && yield_stress > 0.0 && side_delta > 0.0 {
-            let p_hertz =
-                4.0 * e_eff * side_delta.sqrt() / (3.0 * std::f64::consts::PI * radius.sqrt());
+            let p_hertz = 4.0 * side_modulus * side_delta.sqrt()
+                / (3.0 * std::f64::consts::PI * radius.sqrt());
             if p_hertz > p_y {
                 stored[base + YFLAG] = 1.0;
                 stored[base + DELTA_Y] = side_delta;
@@ -211,14 +214,14 @@ pub(super) fn mdr_normal_force(
                 + c_a / std::f64::consts::PI)
                 .max(1.0e-30);
             let a_max = a_max_sq.sqrt();
-            let a_shape = (4.0 * p_y / e_eff * a_max).max(1.0e-30);
+            let a_shape = (4.0 * p_y / side_modulus * a_max).max(1.0e-30);
             let b_shape = (2.0 * a_max).max(1.0e-30);
             let delta_e_max = 0.5 * a_shape;
             // Match LAMMPS gran_sub_mod_normal.cpp lines 755-756 exactly:
             // only the acos term is multiplied by E*A*B/4 before subtracting
             // the second term.
             let x = delta_e_max / a_shape;
-            let f_max = e_eff * (a_shape * b_shape * 0.25) * (1.0 - 2.0 * x).acos()
+            let f_max = side_modulus * (a_shape * b_shape * 0.25) * (1.0 - 2.0 * x).acos()
                 - (2.0 - 4.0 * x) * (x - x * x).max(0.0).sqrt();
             let z_r = radius - (side_delta_max - delta_e_max);
             let delta_r = (2.0 * a_max_sq * (poisson - 1.0)
@@ -227,7 +230,7 @@ pub(super) fn mdr_normal_force(
                 / (2.0
                     * std::f64::consts::PI
                     * a_max_sq
-                    * shear_mod
+                    * side_shear
                     * (a_max_sq + z_r * z_r).sqrt());
             let delta_e = (side_delta - side_delta_max + delta_e_max + delta_r)
                 / (1.0 + delta_r / delta_e_max);
@@ -248,7 +251,7 @@ pub(super) fn mdr_normal_force(
                 delta_e,
                 a_shape,
                 a_inv,
-                e_eff,
+                side_modulus,
                 surface_energy,
                 b_shape,
                 a_contact,
@@ -264,7 +267,7 @@ pub(super) fn mdr_normal_force(
         } else {
             stored[base + A_ADH] = a_contact;
             total_a_contact += a_contact;
-            mdr_nonadhesive_force(delta_e, a_inv, e_eff, a_shape, b_shape)
+            mdr_nonadhesive_force(delta_e, a_inv, side_modulus, a_shape, b_shape)
         };
 
         total_force += force;
@@ -276,6 +279,6 @@ pub(super) fn mdr_normal_force(
     if damping_prefactor > 0.0 && delta > 0.0 && (delta >= prev_delta || force > 0.0) {
         force -= damping_prefactor * (m_r * k_mdr).sqrt() * v_n;
     }
-    let k_t = 8.0 * shear_mod * a_contact;
+    let k_t = 8.0 * (e_eff / (2.0 * (1.0 + poisson))) * a_contact;
     (force, k_mdr, k_t)
 }

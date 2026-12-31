@@ -1810,6 +1810,47 @@ fn hooke_force_scales_linearly_across_overlaps() {
     }
 }
 
+/// Normal force between spheres of the given radii (m) and materials without yield or damping.
+fn elastic_pair_force(model: &str, delta: f64, radii: [f64; 2], types: [usize; 2]) -> f64 {
+    let mut fixture = ParticleFixture::pair(
+        ParticleSpec::new(0, [0.0; 3], radii[0]),
+        ParticleSpec::new(1, [radii[0] + radii[1] - delta, 0.0, 0.0], radii[1]),
+    )
+    .build();
+    let mut hist = ContactHistoryStore::new();
+    hist.contacts.resize_with(fixture.atom.len(), Vec::new);
+    fixture.register_atom_data(hist);
+    let (mut atom, neighbor, registry, mut table) = fixture.into_parts();
+    table
+        .add(Material::new("soft", Elastic::new(2e9, 0.2, 1.0)))
+        .unwrap();
+    table.build_pair_tables();
+    let [i, j] = types;
+    atom.atom_type[0] = i as _;
+    atom.atom_type[1] = j as _;
+    table.contact_model = model.into();
+    table.mdr_yield_stress_ij[i][j] = 0.0;
+    table.mdr_damping_ij[i][j] = 0.0;
+    contact_force_core(&mut atom, &neighbor, &registry, &table, None, ForcePass::All);
+    atom.force[1][0] as f64
+}
+
+#[test]
+fn elastic_mdr_is_hertz_at_small_overlaps() {
+    for radii in [[1e-3, 1e-3], [1e-3, 3e-3]] {
+        for types in [[0, 0], [1, 1], [0, 1]] {
+            for delta in [1e-8, 1e-7, 1e-6] {
+                let force = |model| elastic_pair_force(model, delta, radii, types);
+                let ratio = force("mdr") / force("hertz");
+                assert!(
+                    (ratio - 1.0).abs() < 2.0 * delta / radii[0],
+                    "radii {radii:?}, materials {types:?}, overlap {delta}: MDR/Hertz {ratio}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn hertz_force_matches_analytical_value() {
     let radius = 0.001;
