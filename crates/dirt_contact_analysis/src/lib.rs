@@ -77,7 +77,7 @@
 //!   way.
 //! - **Per-contact CSV records.** Each physical contact must appear once. When
 //!   `newton` the single visit is recorded; when `!newton` the duplicate is
-//!   suppressed by recording only the `i < j` ordering.
+//!   suppressed by recording only the visit in which *i* has the smaller tag.
 //!
 //! # Plugin ordering contract
 //!
@@ -532,8 +532,8 @@ fn compute_contact_analysis(
             }
 
             // Collect per-contact record if this is a dump step
-            // When newton=false, each pair visited twice; only record when i < j
-            if collect_records && (newton || i < j) {
+            // When newton=false, each pair is visited twice, maybe on two ranks; tags pick one visit
+            if collect_records && (newton || atoms.tag[i] < atoms.tag[j]) {
                 // Contact point lies on the line segment between the two particle
                 // centers, at the midpoint of the overlap region.  Starting from
                 // the center of atom i, advance along the contact normal by

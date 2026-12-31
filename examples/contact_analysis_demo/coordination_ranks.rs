@@ -209,12 +209,11 @@ fn every_contact_counts_for_both_particles() {
             for &layout in LAYOUTS {
                 let (counts, totals) = measured(&packing, periodic, newton, layout);
                 let wrong = counts.iter().zip(&expected).filter(|(a, b)| a != b).count();
-                let rows = if newton { contacts } else { totals[3] };
                 let right = [
                     2.0 * contacts / particles,
                     rattlers / particles,
                     contacts,
-                    rows,
+                    contacts,
                 ];
                 if wrong > 0 || totals != right {
                     writeln!(
