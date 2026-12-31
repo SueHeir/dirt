@@ -104,8 +104,10 @@ measure the settled column just before the gate opens:
 
 The measured height is twice the height of the centre of mass; the mean surface
 height agrees within 5%. The columns pack to 0.51–0.55, so they are 10–17% taller than
-plotted, but still 16–32% lower than requested. `config.toml` places 344 of 440
-particles and has a measured `a` of 1.91.
+plotted, but still 16–31% lower than requested. `config.toml` is the exception: it has
+other friction and restitution, places 344 of 440 particles and packs to 0.49. Its
+measured `a` is 1.91, 22% above the 1.56 from the particle count and 4% below the
+requested 2.
 
 No verdict changes. The linear exponent is 1.73 with the plotted values and 1.87
 with the measured ones, against 1 ± 0.25, and at most two cases lie above `a = 3`,
