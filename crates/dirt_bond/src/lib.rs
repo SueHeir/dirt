@@ -890,6 +890,16 @@ pub struct BondMetrics {
     pub warned_missing_partner: bool,
 }
 
+impl BondMetrics {
+    /// Sum cumulative broken bonds across all ranks; every rank must participate.
+    pub fn global_bonds_broken(&self, comm: &CommResource) -> usize {
+        if comm.size() == 1 {
+            return self.total_bonds_broken;
+        }
+        comm.all_reduce_sum_f64(self.total_bonds_broken as f64) as usize
+    }
+}
+
 // ── Plugin ──────────────────────────────────────────────────────────────────
 
 /// Plugin that enables BPM bond forces between DEM particles.
@@ -2264,7 +2274,7 @@ pub fn output_bond_metrics(
     let strain_sum = comm.all_reduce_sum_f64(metrics.strain_sum);
     let bond_count = comm.all_reduce_sum_f64(metrics.bond_count as f64);
     let missing_global = comm.all_reduce_sum_f64(metrics.missing_partner_skips as f64);
-    let bonds_broken = comm.all_reduce_sum_f64(metrics.total_bonds_broken as f64);
+    let bonds_broken = metrics.global_bonds_broken(&comm) as f64;
 
     if missing_global > 0.0 && !metrics.warned_missing_partner && comm.rank() == 0 {
         eprintln!(

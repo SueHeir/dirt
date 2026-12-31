@@ -211,10 +211,12 @@ fn record_compression_state(
     registry: Res<AtomDataRegistry>,
     bond_config: Res<BondConfig>,
     bond_metrics: Res<BondMetrics>,
+    comm: Res<CommResource>,
     run_state: Res<RunState>,
     input: Res<Input>,
     mut recorder: ResMut<Recorder>,
 ) {
+    let broken_bonds = bond_metrics.global_bonds_broken(&comm);
     if !recorder.initialized && !init_recorder(&atoms, &registry, &input, &mut recorder) {
         return;
     }
@@ -280,7 +282,6 @@ fn record_compression_state(
         0.0
     };
     let live_now = live_bond_set(&atoms, &bonds);
-    let broken_bonds = bond_metrics.total_bonds_broken;
 
     let newly_broken: Vec<(u32, u32)> = recorder
         .live_bonds_last

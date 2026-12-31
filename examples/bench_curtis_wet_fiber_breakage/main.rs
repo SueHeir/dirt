@@ -77,6 +77,7 @@ fn record_breakage(
     atoms: Res<Atom>,
     registry: Res<AtomDataRegistry>,
     bond_metrics: Res<BondMetrics>,
+    comm: Res<CommResource>,
     material_table: Res<MaterialTable>,
     neighbor: Res<Neighbor>,
     run_state: Res<RunState>,
@@ -87,6 +88,8 @@ fn record_breakage(
     if step % rec.record_every != 0 {
         return;
     }
+
+    let broken_bonds = bond_metrics.global_bonds_broken(&comm);
 
     if rec.writer.is_none() {
         let out_dir = input
@@ -199,7 +202,7 @@ fn record_breakage(
         .initial_bond_count
         .get_or_insert(bond_metrics.bond_count)
         .saturating_sub(bond_metrics.bond_count)
-        .max(bond_metrics.total_bonds_broken);
+        .max(broken_bonds);
 
     if let Some(ref mut writer) = rec.writer {
         writeln!(

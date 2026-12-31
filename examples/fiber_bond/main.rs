@@ -259,10 +259,12 @@ fn record_fiber_state(
     registry: Res<AtomDataRegistry>,
     bond_config: Res<BondConfig>,
     bond_metrics: Res<BondMetrics>,
+    comm: Res<CommResource>,
     run_state: Res<RunState>,
     input: Res<Input>,
     mut rec: ResMut<Recorder>,
 ) {
+    let bonds_broken = bond_metrics.global_bonds_broken(&comm);
     if !rec.initialized {
         // ── one-shot setup: cache geometry & open CSV ──
         let (tag_left, tag_right) = find_endpoint_tags_by_initial_x(&atoms);
@@ -566,7 +568,6 @@ fn record_fiber_state(
         ),
     };
 
-    let bonds_broken = bond_metrics.total_bonds_broken;
     let bond_count = bond_metrics.bond_count;
 
     // Snapshot cached recorder geometry so the writeln below borrows `w`
