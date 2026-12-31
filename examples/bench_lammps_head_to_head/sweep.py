@@ -31,7 +31,6 @@ import os
 import platform
 import random
 import re
-import socket
 import subprocess
 import sys
 import time
@@ -775,6 +774,19 @@ def run_lammps(case_dir, ranks):
     }
 
 
+def host_label():
+    """The label a record gives the machine it was made on.
+
+    `MAC_RUN_HOST` if it is set and not empty, else `<os>-<arch>`, for example
+    `linux-x86_64` or `macos-arm64`; never the machine's own network name.
+    """
+    label = os.environ.get("MAC_RUN_HOST", "").strip()
+    if label:
+        return label
+    system = platform.system().lower()
+    return f"{'macos' if system == 'darwin' else system}-{platform.machine()}"
+
+
 def run_parity():
     results = {}
     for case in ("granular_pour", "rotating_drum", "bpm_tension"):
@@ -786,7 +798,7 @@ def run_parity():
         print(f"  LAMMPS: {l_res['wall_s']:.3f}s ({l_res['atom_steps_per_s']/1e6:.3f}M atom-steps/s)")
         results[case] = {"dirt": d_res, "lammps": l_res}
     with open(os.path.join(DATA_DIR, "parity_perf.json"), "w") as f:
-        json.dump({"host": socket.gethostname(), "cases": results}, f, indent=2)
+        json.dump({"host": host_label(), "cases": results}, f, indent=2)
 
 
 def run_scaling():
@@ -822,7 +834,7 @@ def run_scaling():
         w.writeheader()
         w.writerows(rows)
     with open(os.path.join(DATA_DIR, "scaling_meta.json"), "w") as f:
-        json.dump({"host": socket.gethostname(), "ranks": MPI_RANKS, "reps": SCALING_REPS}, f, indent=2)
+        json.dump({"host": host_label(), "ranks": MPI_RANKS, "reps": SCALING_REPS}, f, indent=2)
     print(f"Wrote {out_csv}")
 
 
@@ -839,7 +851,7 @@ def evaluate_and_plot():
     import matplotlib.pyplot as plt
     import numpy as np
 
-    summary = {"host": socket.gethostname(), "cases": {}, "overall_pass": True}
+    summary = {"host": host_label(), "cases": {}, "overall_pass": True}
 
     # ── Case 1: Granular Pour / Packing ──────────────────────────────────────
     c1_dir = os.path.join(RUNS_DIR, "parity_granular_pour")
@@ -1096,7 +1108,7 @@ def evaluate_and_plot():
                 "dirt_speedup": [round(float(x), 2) for x in spd_d],
                 "lammps_speedup": [round(float(x), 2) for x in spd_l],
             }
-        fig.suptitle(f"DIRT vs LAMMPS Head-to-Head Throughput & MPI Strong Scaling ({platform.system().lower()}-{platform.machine()})", fontsize=12)
+        fig.suptitle(f"DIRT vs LAMMPS Head-to-Head Throughput & MPI Strong Scaling ({host_label()})", fontsize=12)
         fig.tight_layout()
         fig.savefig(os.path.join(PLOT_DIR, "mpi_strong_scaling.png"), dpi=150)
         plt.close(fig)
