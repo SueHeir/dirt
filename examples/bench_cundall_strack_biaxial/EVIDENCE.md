@@ -2,10 +2,8 @@
 
 ## Reproduction source
 
-The read-only primary source used for the transcription is the local research
-library copy named `[Géotechnique 1979-mar vol. 29 iss. 1] A discrete numerical
-model for granular assemblies ... {18139602} libgen.li.pdf`.  Its bibliographic
-identity is Cundall & Strack, *Géotechnique* **29**(1), 47--65 (1979), DOI
+The primary source used for the transcription is the published article:
+Cundall & Strack, *Géotechnique* **29**(1), 47--65 (1979), DOI
 10.1680/geot.1979.29.1.47.  The two CSV values below are transcribed from the
 labels printed in Fig. 10 on p. 60; they are not digitized curve samples.
 
