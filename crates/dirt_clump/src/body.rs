@@ -492,9 +492,10 @@ pub fn has_overlap(spheres: &[ClumpSphereConfig]) -> bool {
 
 /// Jacobi eigendecomposition for a 3×3 symmetric matrix.
 ///
-/// Returns `(eigenvalues, eigenvectors)` where eigenvectors[col] is the
-/// eigenvector for eigenvalues[col]. Eigenvectors form a rotation matrix.
+/// Returns `(eigenvalues, eigenvectors)`: column `col` of the rotation matrix
+/// `eigenvectors[row][col]` belongs to `eigenvalues[col]`.
 pub fn jacobi_eigendecomposition(mat: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
+    let scale = mat.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
     let mut a = mat;
     // Eigenvector matrix (starts as identity)
     let mut v = [[0.0_f64; 3]; 3];
@@ -517,12 +518,12 @@ pub fn jacobi_eigendecomposition(mat: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]
             }
         }
 
-        if max_val < 1e-15 {
+        if max_val <= 1e-15 * scale {
             break;
         }
 
         // Compute rotation angle
-        let theta = if (a[p][p] - a[q][q]).abs() < 1e-30 {
+        let theta = if a[p][p] == a[q][q] {
             PI / 4.0
         } else {
             0.5 * (2.0 * a[p][q] / (a[p][p] - a[q][q])).atan()
@@ -563,7 +564,7 @@ pub fn jacobi_eigendecomposition(mat: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]
     (eigenvalues, v)
 }
 
-/// Convert a 3×3 rotation matrix (column-major eigenvectors) to a quaternion.
+/// Convert a 3×3 rotation matrix, indexed as `m[row][col]`, to a quaternion.
 ///
 /// The matrix columns are the eigenvectors from Jacobi decomposition.
 pub fn rotation_matrix_to_quaternion(m: [[f64; 3]; 3]) -> [f64; 4] {
@@ -820,6 +821,26 @@ mod tests {
         assert!((sorted[0] - 1.0).abs() < 1e-10);
         assert!((sorted[1] - 2.0).abs() < 1e-10);
         assert!((sorted[2] - 3.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn principal_moments_do_not_depend_on_the_particle_size() {
+        for radius in [1.0, 1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6] {
+            // Two touching spheres at 45 degrees to the axes.
+            let x = radius / 2.0_f64.sqrt();
+            let spheres =
+                [[x, x, 0.0], [-x, -x, 0.0]].map(|offset| ClumpSphereConfig { offset, radius });
+            let (mass, tensor) = compute_inertia_tensor_analytical(&spheres, 2500.0);
+            let (moments, _) = diagonalize_inertia(tensor);
+            let mut moments = moments.map(|m| m / (mass * radius * radius));
+            moments.sort_by(f64::total_cmp);
+            for (moment, expected) in moments.into_iter().zip([0.4, 1.4, 1.4]) {
+                assert!(
+                    (moment - expected).abs() < 1.0e-12,
+                    "r = {radius:e}: {moments:?}"
+                );
+            }
+        }
     }
 
     #[test]
