@@ -30,6 +30,8 @@ pub(super) struct PeriodicBox {
     pub(super) is_periodic: [bool; 3],
     pub(super) box_low: [f64; 3],
     pub(super) box_size: [f64; 3],
+    /// Shift of the upper y and z faces of a sheared box: `[xy, xz, yz]`.
+    pub(super) tilt: [f64; 3],
 }
 
 impl PeriodicBox {
@@ -38,23 +40,33 @@ impl PeriodicBox {
             is_periodic: domain.periodic_flags(),
             box_low: domain.boundaries_low,
             box_size: domain.size,
+            tilt: domain.tilt,
         }
     }
 
     /// Images of `pos` through the periodic faces that lie at most `reach` outside the box.
     fn images(&self, pos: &[f64; 3], reach: f64) -> impl Iterator<Item = [f64; 3]> {
+        let [xy, xz, yz] = self.tilt;
+        let [lx, ly, lz] = self.box_size;
+        let edges = [[lx, 0.0, 0.0], [xy, ly, 0.0], [xz, yz, lz]];
+        let shifted =
+            |pos: [f64; 3], edge: [f64; 3], n: f64| [0, 1, 2].map(|d| pos[d] + n * edge[d]);
         let mut images = vec![*pos];
-        for d in 0..3 {
+        for d in (0..3).rev() {
             for i in 0..images.len() * usize::from(self.is_periodic[d]) {
-                let from_low = images[i][d] - self.box_low[d];
-                for (near, shift) in [
-                    (from_low <= reach, self.box_size[d]),
-                    (self.box_size[d] - from_low <= reach, -self.box_size[d]),
+                let mut from_low = images[i][d] - self.box_low[d];
+                if i > 0 && self.is_sheared() {
+                    // The shift through a higher face may have left the box along this axis.
+                    let boxes = (from_low / self.box_size[d]).floor();
+                    images[i] = shifted(images[i], edges[d], -boxes);
+                    from_low -= boxes * self.box_size[d];
+                }
+                for (near, n) in [
+                    (from_low <= reach, 1.0),
+                    (self.box_size[d] - from_low <= reach, -1.0),
                 ] {
                     if near {
-                        let mut image = images[i];
-                        image[d] += shift;
-                        images.push(image);
+                        images.push(shifted(images[i], edges[d], n));
                     }
                 }
             }
@@ -62,7 +74,11 @@ impl PeriodicBox {
         images.into_iter().skip(1)
     }
 
-    /// Compute minimum-image squared distance between two positions.
+    fn is_sheared(&self) -> bool {
+        self.tilt != [0.0; 3]
+    }
+
+    /// Compute minimum-image squared distance between two positions in a box that is not sheared.
     pub(super) fn min_image_dist_sq(&self, a: &[f64; 3], b: &[f64; 3]) -> f64 {
         let mut dist_sq = 0.0;
         for d in 0..3 {
@@ -136,22 +152,29 @@ impl SpatialHash {
         pbc: &PeriodicBox,
         spacing: impl Fn(usize) -> Option<f64>,
     ) -> Option<usize> {
-        let too_close = |idx: usize, limit: f64| {
+        let too_close = |at: &[f64; 3], idx: usize, limit: f64| {
             spacing(idx).is_some_and(|spacing| {
                 let min_dist = (radius + radii[idx]) * spacing.min(limit);
-                pbc.min_image_dist_sq(pos, &positions[idx]) <= min_dist * min_dist
+                let distance_sq = if pbc.is_sheared() {
+                    (0..3).map(|d| (at[d] - positions[idx][d]).powi(2)).sum()
+                } else {
+                    pbc.min_image_dist_sq(pos, &positions[idx])
+                };
+                distance_sq <= min_dist * min_dist
             })
         };
         // Boxes below about three cells compare all particles through the faces.
-        let small_box = (0..3)
-            .any(|d| pbc.is_periodic[d] && pbc.box_size[d] < 3.0 * self.cell_size + 2.2 * radius);
+        let small_box = !pbc.is_sheared()
+            && (0..3).any(|d| {
+                pbc.is_periodic[d] && pbc.box_size[d] < 3.0 * self.cell_size + 2.2 * radius
+            });
         let all = if small_box { &self.members[..] } else { &[] };
         let mut inside = self.near(pos).chain(all.iter().copied());
         inside
-            .find(|&idx| too_close(idx, f64::INFINITY))
+            .find(|&idx| too_close(pos, idx, f64::INFINITY))
             .or_else(|| {
                 pbc.images(pos, self.cell_size)
-                    .find_map(|image| self.near(&image).find(|&idx| too_close(idx, 1.0)))
+                    .find_map(|image| self.near(&image).find(|&idx| too_close(&image, idx, 1.0)))
             })
     }
 }

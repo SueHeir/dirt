@@ -317,6 +317,44 @@ fn an_earlier_block_far_away_does_not_change_a_later_one() {
 }
 
 #[test]
+fn rate_blocks_do_not_overlap_across_a_sheared_face() {
+    for tilt in [[0.2, 0.0, 0.0], [-0.45, 0.1, 0.3]] {
+        let domain = Domain {
+            tilt,
+            triclinic: true,
+            ..unit_domain(0.0, 1.0)
+        };
+        let block = InsertConfig {
+            radius: Some(RadiusSpec::Fixed(0.03)),
+            rate: Some(900),
+            rate_limit: None,
+            ..rate_config(3)
+        };
+        let (atoms, _, counts, _) =
+            run_rate_blocks(Atom::new(), test_dem_registry(), domain, vec![block]);
+        assert!(counts[0] > 700, "{counts:?}");
+        let mut overlaps = 0;
+        for i in 0..atoms.len() {
+            for j in 0..i {
+                let gap = [0, 1, 2].map(|d| (atoms.pos[i][d] - atoms.pos[j][d]) as f64);
+                let images = (0..27).map(|n| [n % 3, n / 3 % 3, n / 9].map(|x| x as f64 - 1.0));
+                let closest = images
+                    .map(|[a, b, c]| {
+                        let y = gap[1] + b + c * tilt[2];
+                        let x = gap[0] + a + b * tilt[0] + c * tilt[1];
+                        // The nearest image along x may be further than one box away.
+                        let x = x - x.round();
+                        x * x + y * y + (gap[2] + c).powi(2)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                overlaps += usize::from(closest.sqrt() < 0.06 - 1.0e-9);
+            }
+        }
+        assert_eq!(overlaps, 0, "tilt {tilt:?}, {} particles", atoms.len());
+    }
+}
+
+#[test]
 fn prepared_insert_rejects_malformed_random_config_before_scheduling() {
     let mut materials = MaterialTable::new();
     add_test_glass(&mut materials);
@@ -785,6 +823,7 @@ fn no_pbc() -> PeriodicBox {
         is_periodic: [false; 3],
         box_low: [0.0; 3],
         box_size: [1.0; 3],
+        tilt: [0.0; 3],
     }
 }
 
@@ -854,6 +893,7 @@ fn spatial_hash_periodic_overlap() {
         is_periodic: [false, true, false],
         box_low: [0.0; 3],
         box_size: [1.0, 0.1, 1.0],
+        tilt: [0.0; 3],
     };
     let mut hash = SpatialHash::new(0.05);
     let positions = vec![[0.0, 0.005, 0.0]]; // near y=0 edge
