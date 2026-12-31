@@ -20,13 +20,8 @@ pub(super) fn try_sample_insertion_point(
 
 // ── SpatialHash for O(1) overlap checking ───────────────────────────────────
 
-/// Grid-based spatial hash for fast overlap detection during particle insertion.
-///
-/// Divides space into cubic cells of size `cell_size` (typically ~2× max particle diameter).
-/// Overlap queries check the 3×3×3 neighborhood of the candidate cell, ensuring all
-/// potential overlaps are found without a full O(N²) scan.
 /// Periodic boundary info for minimum-image overlap checks during insertion.
-pub(super) struct PeriodicBox {
+pub struct PeriodicBox {
     pub(super) is_periodic: [bool; 3],
     pub(super) box_low: [f64; 3],
     pub(super) box_size: [f64; 3],
@@ -35,7 +30,8 @@ pub(super) struct PeriodicBox {
 }
 
 impl PeriodicBox {
-    pub(super) fn from_domain(domain: &Domain) -> Self {
+    /// The box of `domain` as it is now.
+    pub fn from_domain(domain: &Domain) -> Self {
         PeriodicBox {
             is_periodic: domain.periodic_flags(),
             box_low: domain.boundaries_low,
@@ -45,7 +41,7 @@ impl PeriodicBox {
     }
 
     /// Images of `pos` through the periodic faces that lie at most `reach` outside the box.
-    fn images(&self, pos: &[f64; 3], reach: f64) -> impl Iterator<Item = [f64; 3]> {
+    pub fn images(&self, pos: &[f64; 3], reach: f64) -> impl Iterator<Item = [f64; 3]> {
         let [xy, xz, yz] = self.tilt;
         let [lx, ly, lz] = self.box_size;
         let edges = [[lx, 0.0, 0.0], [xy, ly, 0.0], [xz, yz, lz]];
@@ -74,6 +70,14 @@ impl PeriodicBox {
         images.into_iter().skip(1)
     }
 
+    /// `pos` moved into the box through the periodic faces of a box that is not sheared.
+    pub fn wrap(&self, pos: &[f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|d| {
+            let boxes = ((pos[d] - self.box_low[d]) / self.box_size[d]).floor();
+            pos[d] - boxes * self.box_size[d] * f64::from(u8::from(self.is_periodic[d]))
+        })
+    }
+
     fn is_sheared(&self) -> bool {
         self.tilt != [0.0; 3]
     }
@@ -97,7 +101,12 @@ impl PeriodicBox {
     }
 }
 
-pub(super) struct SpatialHash {
+/// Grid-based spatial hash for fast overlap detection during particle insertion.
+///
+/// Divides space into cubic cells of size `cell_size`. Overlap queries check the 3×3×3
+/// neighborhood of the candidate cell, which holds everything within one cell size of the
+/// candidate, without a full O(N²) scan.
+pub struct SpatialHash {
     cell_size: f64,
     /// The indices in `cells`, in the order of insertion.
     members: Vec<usize>,
@@ -105,7 +114,8 @@ pub(super) struct SpatialHash {
 }
 
 impl SpatialHash {
-    pub(super) fn new(cell_size: f64) -> Self {
+    /// An empty grid with cubic cells of `cell_size`.
+    pub fn new(cell_size: f64) -> Self {
         SpatialHash {
             cell_size,
             members: Vec::new(),
@@ -121,14 +131,15 @@ impl SpatialHash {
         )
     }
 
-    pub(super) fn insert(&mut self, idx: usize, pos: &[f64; 3]) {
+    /// Adds the particle with index `idx` at `pos`.
+    pub fn insert(&mut self, idx: usize, pos: &[f64; 3]) {
         let key = self.cell_key(pos);
         self.cells.entry(key).or_default().push(idx);
         self.members.push(idx);
     }
 
     /// Particles in the cell of `pos` and the cells around it.
-    fn near(&self, pos: &[f64; 3]) -> impl Iterator<Item = usize> + '_ {
+    pub fn near(&self, pos: &[f64; 3]) -> impl Iterator<Item = usize> + '_ {
         let (x, y, z) = self.cell_key(pos);
         (0..27)
             .filter_map(move |n| {

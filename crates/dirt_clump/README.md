@@ -176,6 +176,10 @@ velocity = 0.5             # optional: each component uniform in [-v, +v]; 0 = a
 region = { type = "block", min = [0.001, 0.001, 0.001], max = [0.019, 0.019, 0.019] }
 ```
 
+Each clump is placed so that its bounding sphere is clear of all other particles, and of the
+bounding spheres of the clumps of its block with a margin of 5%. Across periodic faces only the
+spheres themselves are compared: they do not overlap, but may come close to contact.
+
 ## Usage
 
 ```rust
