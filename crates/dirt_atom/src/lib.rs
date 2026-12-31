@@ -4,8 +4,7 @@
 //! system for Discrete Element Method (DEM) simulations in DIRT:
 //!
 //! - **[`DemAtom`]** — Per-atom extension data (radius, density, angular velocity, torque, etc.)
-//!   registered via the `AtomData` derive macro with `#[forward]`, `#[reverse]`, and `#[zero]`
-//!   attributes that control MPI pack/unpack and per-timestep zeroing behavior.
+//!   that moves with its particle between ranks and through checkpoints.
 //! - **[`MaterialTable`]** — Named materials with mechanical properties (Young's modulus,
 //!   Poisson's ratio, restitution, friction) and precomputed per-pair mixing tables
 //!   (geometric-mean or harmonic-mean) for efficient contact force evaluation.
@@ -30,17 +29,14 @@
 //! friction = 0.4           # Coulomb friction coefficient (default 0.4)
 //! ```
 //!
-//! ## AtomData Derive Attributes
+//! ## Restart
 //!
-//! The `#[forward]`, `#[reverse]`, and `#[zero]` attributes on [`DemAtom`] fields
-//! control how data is handled during MPI communication and timestep integration:
-//!
-//! - **`#[forward]`** — Field is packed and sent forward from owning processor to ghost
-//!   atoms on neighboring processors (e.g., angular velocity `omega`).
-//! - **`#[reverse]`** — Field is accumulated in reverse: ghost contributions are sent back
-//!   and summed into the owning atom's value (e.g., `torque`).
-//! - **`#[zero]`** — Field is zeroed at the start of each force computation step (e.g., `torque`),
-//!   before new contact forces accumulate.
+//! A checkpoint records the steps done and how many particles each `rate` block has added, so a
+//! resumed run inserts exactly what the uninterrupted run would. A block is recognized by its
+//! material, radius, density, region, seed and `rate_start`; one that the checkpoint does not
+//! know starts with 0 particles. Checkpoints without the record still load: a block with a
+//! `rate_limit` then continues with the count that its rate and interval give, and a warning
+//! says so.
 //!
 //! ## Where this fits in an app
 //!
@@ -61,6 +57,7 @@
 #![deny(missing_docs)]
 
 pub mod body_mass;
+mod dem_data;
 pub mod insert;
 pub mod radius;
 
@@ -73,7 +70,6 @@ use std::f64::consts::PI;
 use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
 use serde::Deserialize;
-use soil_derive::AtomData;
 
 use soil_core::{register_atom_data, Accum, Atom, AtomPlugin, Config, ScheduleSetupSet};
 
@@ -1464,15 +1460,10 @@ impl MaterialTable {
 
 /// Per-atom DEM extension data: particle radius, density, inverse inertia, and rotational fields.
 ///
-/// Registered via [`register_atom_data!`] in [`DemAtomPlugin::build`]. The `AtomData` derive
-/// macro generates pack/unpack methods for MPI communication based on field attributes:
-///
-/// - **`#[forward]`** — Sent from owner to ghost atoms each timestep (e.g., `omega`).
-/// - **`#[reverse]`** — Accumulated from ghosts back to owner (e.g., `torque`).
-/// - **`#[zero]`** — Zeroed before each force computation (e.g., `torque`).
-///
-/// Fields without attributes are only communicated during atom migration (ownership transfer).
-#[derive(AtomData)]
+/// Registered via [`register_atom_data!`] in [`DemAtomPlugin::build`]. Every field moves with a
+/// migrating atom. In each step ghosts receive `omega` and `body_id` from their owner, and owners
+/// add up the `torque` of their ghosts, which is zeroed before each force computation.
+#[derive(Clone, Default)]
 pub struct DemAtom {
     /// Particle radius (m). Set at insertion time; used for contact detection and force calculation.
     pub radius: Vec<f64>,
@@ -1484,42 +1475,22 @@ pub struct DemAtom {
     /// Orientation quaternion [w, x, y, z] (unit quaternion). Initialized to [1, 0, 0, 0].
     pub quaternion: Vec<[f64; 4]>,
     /// Angular velocity (rad/s) in [x, y, z] components.
-    /// Marked `#[forward]`: communicated from owner to ghost atoms each timestep.
-    #[forward]
     pub omega: Vec<[f64; 3]>,
     /// Angular momentum (kg·m²/s) in [x, y, z] components.
     pub ang_mom: Vec<[f64; 3]>,
     /// Torque (N·m) in [x, y, z] components.
-    /// Marked `#[reverse]`: ghost contributions are summed back to the owning atom.
-    /// Marked `#[zero]`: zeroed before each force computation step.
-    #[reverse]
-    #[zero]
     pub torque: Vec<[f64; 3]>,
     /// Rigid body ID for clump/multisphere membership. 0.0 = independent particle.
     /// Positive values indicate sub-spheres of the same rigid body (same value = same body).
-    #[forward]
     pub body_id: Vec<f64>,
-}
-
-impl Default for DemAtom {
-    fn default() -> Self {
-        Self::new()
-    }
+    /// Insertion record on its way into or out of a checkpoint.
+    pub(crate) record: dem_data::CheckpointRecord,
 }
 
 impl DemAtom {
     /// Creates an empty `DemAtom` with no particles. Particle data is appended during insertion.
     pub fn new() -> Self {
-        DemAtom {
-            radius: Vec::new(),
-            density: Vec::new(),
-            inv_inertia: Vec::new(),
-            quaternion: Vec::new(),
-            omega: Vec::new(),
-            ang_mom: Vec::new(),
-            torque: Vec::new(),
-            body_id: Vec::new(),
-        }
+        Self::default()
     }
 }
 

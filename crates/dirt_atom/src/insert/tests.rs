@@ -122,7 +122,10 @@ fn run_rate_blocks(
     app.add_resource(registry);
     app.add_resource(RunState::new());
     app.add_resource(materials);
-    app.add_resource(RateInsertState { entries });
+    app.add_resource(RateInsertState {
+        entries,
+        step_offset: 0,
+    });
     app.add_resource(CurrentState(CommState::CommunicateOnly));
     app.add_update_system(
         dem_rate_insert,

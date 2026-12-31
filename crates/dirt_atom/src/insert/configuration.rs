@@ -276,12 +276,15 @@ pub struct RateInsertEntry {
 pub struct RateInsertState {
     /// One entry per rate-based `[[particles.insert]]` block still active.
     pub entries: Vec<RateInsertEntry>,
+    /// Steps done before this run that `RunState::total_cycle` does not count.
+    pub(super) step_offset: usize,
 }
 
 impl Default for RateInsertState {
     fn default() -> Self {
         RateInsertState {
             entries: Vec::new(),
+            step_offset: 0,
         }
     }
 }

@@ -8,9 +8,8 @@ Per-atom DEM data and material property tables for DIRT.
 particle insertion for Discrete Element Method (DEM) simulations on the SOIL substrate:
 
 - **`DemAtom`** — Per-atom extension data (radius, density, inverse inertia, orientation,
-  angular velocity/momentum, torque, rigid-body id), registered via SOIL's `AtomData` derive
-  with `#[forward]` / `#[reverse]` / `#[zero]` attributes controlling MPI pack/unpack and
-  per-timestep zeroing.
+  angular velocity/momentum, torque, rigid-body id), which moves with its particle between
+  ranks and through checkpoints.
 - **`MaterialTable`** — Named materials with mechanical properties (Young's modulus,
   Poisson's ratio, restitution, friction, cohesion/surface energy, rolling/twisting) plus
   precomputed per-pair mixing tables for contact-force evaluation.
@@ -42,13 +41,13 @@ particle insertion for Discrete Element Method (DEM) simulations on the SOIL sub
 | `RadiusSpec` / `RadiusDistribution` | Config | Fixed value or sampled radius distribution |
 | `same_body(dem, i, j)` | fn | True when atoms `i` and `j` share a rigid body |
 
-## AtomData attributes on `DemAtom`
+## Restart
 
-- **`#[forward]`** — sent from owner to ghost atoms each timestep (`omega`, `body_id`).
-- **`#[reverse]`** — ghost contributions summed back into the owner (`torque`).
-- **`#[zero]`** — zeroed before each force computation (`torque`).
-
-Fields without attributes are communicated only during atom migration.
+A checkpoint records the steps done and how many particles each `rate` block has added, so a
+resumed run inserts exactly what the uninterrupted run would. A block is recognized by its
+material, radius, density, region, seed and `rate_start`; one that the checkpoint does not know
+starts with 0 particles. Checkpoints without the record still load: a block with a `rate_limit`
+then continues with the count that its rate and interval give, and a warning says so.
 
 ## TOML configuration
 

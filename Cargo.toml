@@ -107,6 +107,10 @@ name = "insertion_overlaps"
 path = "examples/run/insertion_overlaps.rs"
 
 [[test]]
+name = "rate_restart"
+path = "examples/run/rate_restart.rs"
+
+[[test]]
 name = "coordination"
 path = "examples/contact_analysis_demo/coordination.rs"
 

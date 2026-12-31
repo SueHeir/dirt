@@ -53,6 +53,7 @@ use crate::{DemAtom, MaterialTable, RadiusSpec};
 
 // ── Particle insertion ─────────────────────────────────────────────────────
 
+mod checkpoint;
 mod configuration;
 mod immediate;
 mod rate;

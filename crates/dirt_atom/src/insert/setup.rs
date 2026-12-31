@@ -1,4 +1,7 @@
+use super::checkpoint::{attach_rate_record, detach_rate_record, resume_rate_insertion};
 use super::*;
+use soil_core::UPDATE_CYCLE;
+use soil_print::{check_stage_end_save, read_restart, write_restart};
 
 // ── DemAtomInsertPlugin ─────────────────────────────────────────────────────
 
@@ -55,9 +58,30 @@ density = 2500.0
             ScheduleSetupSet::Setup,
         )
         .add_setup_system(calculate_delta_time, ScheduleSetupSet::PostSetup)
+        .add_setup_system(
+            resume_rate_insertion
+                .after(read_restart)
+                .run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
+        )
         .add_update_system(
             dem_rate_insert,
             ParticleSimScheduleSet::PreInitialIntegration,
+        )
+        .add_update_system(
+            attach_rate_record
+                .before(write_restart)
+                .before(check_stage_end_save)
+                .run_if(has_rate_blocks),
+            ParticleSimScheduleSet::PostFinalIntegration,
+        )
+        .add_update_system(
+            detach_rate_record
+                .after(write_restart)
+                .after(check_stage_end_save)
+                .before(UPDATE_CYCLE)
+                .run_if(has_rate_blocks),
+            ParticleSimScheduleSet::PostFinalIntegration,
         );
     }
 
@@ -265,6 +289,10 @@ pub(super) fn validate_file_insert(
 // ── Helper: insert a single particle ────────────────────────────────────────
 
 // ── Delta time calculation ──────────────────────────────────────────────────
+
+fn has_rate_blocks(rate_state: Res<RateInsertState>) -> bool {
+    !rate_state.entries.is_empty()
+}
 
 /// Computes a stable timestep from the Rayleigh wave speed criterion.
 ///
