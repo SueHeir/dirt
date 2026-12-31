@@ -102,6 +102,10 @@ path = "examples/bond_mpi_drift/bond_creation.rs"
 name = "bond_breakage"
 path = "examples/bond_mpi_drift/bond_breakage.rs"
 
+[[test]]
+name = "coordination"
+path = "examples/contact_analysis_demo/coordination.rs"
+
 [[example]]
 name = "run"
 path = "examples/run/main.rs"

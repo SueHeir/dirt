@@ -592,16 +592,17 @@ fn push_coordination_to_thermo(
             }
         }
 
-        // Handle empty case
-        if nlocal == 0 {
-            min_val = 0.0;
-        }
-
         let global_sum = comm.all_reduce_sum_f64(sum);
         // MPI has all_reduce_min but not all_reduce_max, so compute global max
         // as max(x) = −min(−x).
         let global_max = -comm.all_reduce_min_f64(-max_val);
+        // An empty rank contributes f64::MAX, which is left only if every rank is empty.
         let global_min = comm.all_reduce_min_f64(min_val);
+        let global_min = if global_min < f64::MAX {
+            global_min
+        } else {
+            0.0
+        };
         let global_atoms = atoms.natoms() as f64;
         let avg = if global_atoms > 0.0 {
             global_sum / global_atoms
