@@ -89,7 +89,7 @@ pub fn initial_rotation(
                 let oz = dem.omega[i][2];
                 let omega_mag = (ox * ox + oy * oy + oz * oz).sqrt();
                 let angle = omega_mag * dt;
-                if angle > 1e-14 {
+                if angle > 0.0 {
                     let inv = 1.0 / omega_mag;
                     let axis = [ox * inv, oy * inv, oz * inv];
                     let dq = quat_from_axis_angle(axis, angle);
@@ -200,6 +200,27 @@ mod tests {
             angle > 1e-10,
             "quaternion should have rotated, angle = {}",
             angle
+        );
+    }
+
+    #[test]
+    fn slow_rotation_accumulates() {
+        let mut fixture = dirt_test_utils::ParticleFixture::new().build();
+        fixture.materials.track_orientation = true;
+        let angle = 5.0e-15;
+        let dt = fixture.atom.dt;
+        fixture.registry.expect_mut::<DemAtom>("test").omega[0] = [0.0, 0.0, angle / dt];
+        let mut app = fixture
+            .into_scheduled_app(initial_rotation, ParticleSimScheduleSet::InitialIntegration);
+        app.organize_systems();
+        for _ in 0..100 {
+            app.run();
+        }
+        let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let turned = 2.0 * registry.expect::<DemAtom>("test").quaternion[0][3];
+        assert!(
+            (turned / (100.0 * angle) - 1.0).abs() < 1.0e-12,
+            "{turned:e}"
         );
     }
 }
