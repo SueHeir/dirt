@@ -5,6 +5,7 @@
 use dirt_core::prelude::*;
 use std::collections::BTreeMap;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CASE: &str = "INSERTION_CONFIG";
 const BOX: f64 = 0.04;
@@ -72,7 +73,13 @@ steps = 1
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    let dir = std::env::temp_dir().join(format!("insertion_overlaps_{}", std::process::id()));
+    static RUNS: AtomicUsize = AtomicUsize::new(0);
+    let name = format!(
+        "insertion_overlaps_{}_{}",
+        std::process::id(),
+        RUNS.fetch_add(1, Ordering::Relaxed)
+    );
+    let dir = std::env::temp_dir().join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let output = command
         .args(["--exact", "child", "--ignored", "--nocapture"])
