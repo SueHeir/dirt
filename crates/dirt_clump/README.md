@@ -181,7 +181,8 @@ bounding spheres of the clumps of its block with a margin of 5%. Across periodic
 spheres themselves are compared: they do not overlap, but may come close to contact.
 
 A clump that could overlap its own image, because it is longer than a periodic box, stops the
-run. With `random_orientation` its full length must fit along every periodic axis.
+run. With `random_orientation` its full length must fit along every periodic axis. Clumps added
+by your own code with `insert_clump`, and a box that shrinks later, are not checked.
 
 ## Usage
 

@@ -1401,7 +1401,10 @@ impl SphereCells {
 }
 
 /// Whether a clump of this shape can overlap its own images through the periodic faces.
+///
+/// Contact is allowed, so lengths are shortened by more than the round-off of the box size.
 fn overlaps_own_image(def: &ClumpDef, random_orientation: bool, domain: &Domain) -> bool {
+    const CONTACT: f64 = 1.0 - 1.0e-9;
     let sizes = [0, 1, 2].map(|d| Some(domain.size[d]).filter(|_| domain.is_periodic(d)));
     let pairs = || {
         def.spheres
@@ -1410,7 +1413,8 @@ fn overlaps_own_image(def: &ClumpDef, random_orientation: bool, domain: &Domain)
     };
     let longest = pairs()
         .map(|(a, b)| distance_sq(&a.offset, &b.offset).sqrt() + a.radius + b.radius)
-        .fold(0.0, f64::max);
+        .fold(0.0, f64::max)
+        * CONTACT;
     if random_orientation {
         return sizes.iter().flatten().any(|&size| size < longest);
     }
@@ -1425,7 +1429,7 @@ fn overlaps_own_image(def: &ClumpDef, random_orientation: bool, domain: &Domain)
         let shift = |d: usize| f64::from(image[d]) * domain.size[d];
         pairs().any(|(a, b)| {
             let at = std::array::from_fn(|d| b.offset[d] + shift(d));
-            distance_sq(&a.offset, &at) < (a.radius + b.radius).powi(2)
+            distance_sq(&a.offset, &at) < (CONTACT * (a.radius + b.radius)).powi(2)
         })
     })
 }
@@ -1529,9 +1533,19 @@ fn clump_insert_atoms(
 
         assert!(
             insert.count == 0 || !overlaps_own_image(def, insert.random_orientation, &domain),
-            "[[clump.insert]] clump '{}' would overlap itself through a periodic face, because it is \
-             longer than the box. Enlarge the box, or turn the clump along a longer axis.",
+            "[[clump.insert]] clump '{}' {} overlap itself through a periodic face, because it is \
+             longer than the box. {}",
             insert.definition,
+            if insert.random_orientation {
+                "could"
+            } else {
+                "would"
+            },
+            if insert.random_orientation {
+                "Enlarge the box, shorten the clump, or set `random_orientation = false`."
+            } else {
+                "Enlarge the box, or turn the clump along a longer axis."
+            },
         );
 
         // Determine insertion region
@@ -1980,6 +1994,43 @@ mod tests {
         app.add_setup_system(restore_bodies, ScheduleSetupSet::PostSetup);
         app.prepare();
         app
+    }
+
+    #[test]
+    fn a_clump_as_long_as_the_box_may_touch_its_image() {
+        let mut checked = 0;
+        for (n, low) in [0.0, -0.015, 0.3, -7.0, 1000.0, 0.1234567]
+            .into_iter()
+            .enumerate()
+        {
+            for k in 1..200 {
+                // A dimer with offsets and radius of six decimals, as in a configuration file.
+                let offset = f64::from(k * 70 + n as i32) * 1.0e-6;
+                let radius = f64::from(k * 30 + 1) * 1.0e-6;
+                let sphere = |x: f64| ClumpSphereConfig {
+                    offset: [x, 0.0, 0.0],
+                    radius,
+                };
+                let def = ClumpDef {
+                    name: "dimer".to_string(),
+                    spheres: vec![sphere(-offset), sphere(offset)],
+                };
+                let length = 2.0 * (offset + radius);
+                let refused = |length: f64, random: bool| {
+                    let mut domain = Domain::new();
+                    domain.boundaries_low = [low; 3];
+                    domain.boundaries_high = [low + length, low + 1.0, low + 1.0];
+                    domain.update_derived();
+                    overlaps_own_image(&def, random, &domain)
+                };
+                for random in [false, true] {
+                    assert!(!refused(length, random), "{low} {offset} {radius}");
+                    assert!(refused(length * (1.0 - 1.0e-6), random), "{low} {offset}");
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 6 * 199 * 2);
     }
 
     #[test]

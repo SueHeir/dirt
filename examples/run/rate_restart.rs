@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "time_limit.rs"]
+mod time_limit;
+
 const CASE: &str = "RATE_RESTART_CONFIG";
 const OUTPUT: &str = "RATE_RESTART_OUTPUT";
 const STEPS: usize = 400;
@@ -115,13 +118,13 @@ steps = {steps}
             command.args(["--oversubscribe", "-n", &ranks.to_string()]);
             command.arg(&exe);
         }
-        let output = command
-            .args(["--exact", "child", "--ignored", "--nocapture"])
-            .env(CASE, config)
-            .env(OUTPUT, &self.dir)
-            .envs(print_last.then_some((PRINT_LAST, "1")))
-            .output()
-            .expect("start the child simulation");
+        let output = time_limit::output(
+            command
+                .args(["--exact", "child", "--ignored", "--nocapture"])
+                .env(CASE, config)
+                .env(OUTPUT, &self.dir)
+                .envs(print_last.then_some((PRINT_LAST, "1"))),
+        );
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         let mut particles = Particles::new();

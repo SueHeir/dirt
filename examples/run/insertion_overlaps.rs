@@ -8,6 +8,9 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[path = "time_limit.rs"]
+mod time_limit;
+
 const CASE: &str = "INSERTION_CONFIG";
 const BOX: f64 = 0.04;
 
@@ -96,12 +99,12 @@ steps = 1
         command.arg(&exe);
     }
     std::fs::create_dir_all(dir).unwrap();
-    let output = command
-        .args(["--exact", "child", "--ignored", "--nocapture"])
-        .env(CASE, config)
-        .env("INSERTION_OUTPUT", dir)
-        .output()
-        .expect("start the child simulation");
+    let output = time_limit::output(
+        command
+            .args(["--exact", "child", "--ignored", "--nocapture"])
+            .env(CASE, config)
+            .env("INSERTION_OUTPUT", dir),
+    );
     let mut spheres = Spheres::new();
     for rank in 0..ranks {
         let text = std::fs::read_to_string(dir.join(rank.to_string())).unwrap_or_default();

@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+#[path = "../run/time_limit.rs"]
+mod time_limit;
+
 const CASE: &str = "BOND_CREATION_CONFIG";
 const OUTPUT: &str = "BOND_CREATION_OUTPUT";
 /// Beads along each axis; the bar closes on itself across the periodic x faces.
@@ -123,7 +126,7 @@ steps = {STEPS}
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, config)
             .env(OUTPUT, &self.dir);
-        command.output().expect("start the child simulation")
+        time_limit::output(&mut command)
     }
 
     fn run(&self, bonds: &str, grid: [usize; 3]) -> State {

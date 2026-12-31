@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[path = "../run/time_limit.rs"]
+mod time_limit;
+
 const CASE: &str = "CLUMP_INSERTION_CONFIG";
 const OUTPUT: &str = "CLUMP_INSERTION_OUTPUT";
 const BOX: f64 = 0.03;
@@ -106,12 +109,12 @@ steps = 1
     let name = format!("clump_insertion_{}_{run}", std::process::id());
     let dir = std::env::temp_dir().join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    let output = command
-        .args(["--exact", "child", "--ignored", "--nocapture"])
-        .env(CASE, config)
-        .env(OUTPUT, &dir)
-        .output()
-        .expect("start the child simulation");
+    let output = time_limit::output(
+        command
+            .args(["--exact", "child", "--ignored", "--nocapture"])
+            .env(CASE, config)
+            .env(OUTPUT, &dir),
+    );
     let mut spheres = Spheres::new();
     for rank in 0..ranks {
         let text = std::fs::read_to_string(dir.join(rank.to_string())).unwrap_or_default();
@@ -261,7 +264,12 @@ region = {{ type = "block", min = [0.014, 0.014, 0.014], max = [0.016, 0.016, 0.
             );
             assert_eq!(spheres.len(), if stops { 0 } else { 2 });
             if stops {
-                assert!(text.contains("clump 'pair' would overlap itself"), "{text}");
+                let advice = if inserts.contains("random_orientation = true") {
+                    "clump 'pair' could overlap itself|or set `random_orientation = false`"
+                } else {
+                    "clump 'pair' would overlap itself|turn the clump along a longer axis"
+                };
+                assert!(advice.split('|').all(|part| text.contains(part)), "{text}");
             }
         }
     }
