@@ -83,6 +83,23 @@ pub fn dem_rate_insert(
     let base_tag = (-comm.all_reduce_min_f64(-local_max_tag)) as i64 + 1;
     let mut tag_cursor: u32 = base_tag.max(0) as u32;
 
+    // Replicated overlap scratch: ONLY the positions/radii accepted THIS step
+    // (the global set of new atoms). It is identical on every rank because the
+    // candidate stream is seeded identically and the scratch is the same on
+    // all ranks. This is what keeps accept/reject — and therefore the RNG
+    // advancement and the global accept count `inserted` — in lock-step across
+    // ranks, so the collective borders()/exchange() triggered below stay
+    // synchronized.
+    //
+    // NOTE: existing local atoms are deliberately NOT added to the scratch.
+    // They differ per rank, so including them would make accept/reject (and
+    // the RNG stream) diverge across ranks and desync the collectives. New
+    // atoms may therefore be born overlapping already-present particles; the
+    // contact model resolves that initial overlap via repulsion. Rate-insert
+    // regions are normally placed in free space (e.g. above a settled bed),
+    // so this is rare in practice.
+    let mut candidates: Option<CandidateGenerator> = None;
+
     for entry_idx in 0..rate_state.entries.len() {
         let interval = rate_state.entries[entry_idx]
             .config
@@ -128,23 +145,18 @@ pub fn dem_rate_insert(
             ^ (step as u64).wrapping_mul(0x9E3779B97F4A7C15)
             ^ (entry_idx as u64).wrapping_mul(0xD1B54A32D192ED03);
 
-        // Replicated overlap scratch: ONLY the positions/radii accepted THIS step
-        // (the global set of new atoms). It is identical on every rank because the
-        // candidate stream is seeded identically and the scratch is the same on
-        // all ranks. This is what keeps accept/reject — and therefore the RNG
-        // advancement and the global accept count `inserted` — in lock-step across
-        // ranks, so the collective borders()/exchange() triggered below stay
-        // synchronized.
-        //
-        // NOTE: existing local atoms are deliberately NOT added to the scratch.
-        // They differ per rank, so including them would make accept/reject (and
-        // the RNG stream) diverge across ranks and desync the collectives. New
-        // atoms may therefore be born overlapping already-present particles; the
-        // contact model resolves that initial overlap via repulsion. Rate-insert
-        // regions are normally placed in free space (e.g. above a settled bed),
-        // so this is rare in practice.
-        let mut candidates =
-            CandidateGenerator::new(prepared, &domain, stream_seed, to_insert as usize);
+        let candidates = match &mut candidates {
+            Some(candidates) => {
+                candidates.restart(prepared, stream_seed);
+                candidates
+            }
+            none => none.insert(CandidateGenerator::new(
+                prepared,
+                &domain,
+                stream_seed,
+                to_insert as usize,
+            )),
+        };
 
         let mut inserted = 0u32; // accepted globally
         let mut local_inserted = 0u32; // stored on this rank

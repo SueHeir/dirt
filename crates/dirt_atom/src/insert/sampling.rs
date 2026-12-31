@@ -176,10 +176,26 @@ impl CandidateGenerator {
     ) -> Self {
         Self {
             rng: StdRng::seed_from_u64(seed),
-            spatial_hash: SpatialHash::new((2.0 * prepared.max_radius * 1.1).max(1e-10)),
+            spatial_hash: SpatialHash::new(Self::cell_size(prepared)),
             positions: Vec::with_capacity(capacity),
             radii: Vec::with_capacity(capacity),
             pbc: PeriodicBox::from_domain(domain),
+        }
+    }
+
+    fn cell_size(prepared: &PreparedInsert) -> f64 {
+        (2.0 * prepared.max_radius * 1.1).max(1e-10)
+    }
+
+    /// Starts the random stream of another block and keeps the accepted particles.
+    pub(super) fn restart(&mut self, prepared: &PreparedInsert, seed: u64) {
+        self.rng = StdRng::seed_from_u64(seed);
+        let cell_size = Self::cell_size(prepared);
+        if cell_size > self.spatial_hash.cell_size {
+            self.spatial_hash = SpatialHash::new(cell_size);
+            for (index, pos) in self.positions.iter().enumerate() {
+                self.spatial_hash.insert(index, pos);
+            }
         }
     }
 

@@ -87,21 +87,34 @@ fn rate_config(seed: u64) -> InsertConfig {
 }
 
 fn run_rate_once(
-    mut atom: Atom,
+    atom: Atom,
     registry: AtomDataRegistry,
     domain: Domain,
     config: InsertConfig,
 ) -> (Atom, usize, u32, CommState) {
+    let (atom, late_rows, inserted, comm_state) =
+        run_rate_blocks(atom, registry, domain, vec![config]);
+    (atom, late_rows, inserted[0], comm_state)
+}
+
+/// Runs one step of rate insertion with one block per config.
+fn run_rate_blocks(
+    mut atom: Atom,
+    registry: AtomDataRegistry,
+    domain: Domain,
+    configs: Vec<InsertConfig>,
+) -> (Atom, usize, Vec<u32>, CommState) {
     let mut materials = MaterialTable::new();
     add_test_glass(&mut materials);
     materials.build_pair_tables();
-    let prepared = prepare_random_insert(
-        &config,
-        &materials,
-        &domain,
-        "rate-based [[particles.insert]]",
-    )
-    .unwrap();
+    let entries = configs
+        .into_iter()
+        .map(|config| RateInsertEntry {
+            prepared: prepare_random_insert(&config, &materials, &domain, "rate").unwrap(),
+            config,
+            total_inserted: 0,
+        })
+        .collect();
     let mut app = App::new();
     app.add_resource(CommResource(Box::new(soil_core::SingleProcessComm::new())));
     app.add_resource(domain);
@@ -109,13 +122,7 @@ fn run_rate_once(
     app.add_resource(registry);
     app.add_resource(RunState::new());
     app.add_resource(materials);
-    app.add_resource(RateInsertState {
-        entries: vec![RateInsertEntry {
-            config,
-            prepared,
-            total_inserted: 0,
-        }],
-    });
+    app.add_resource(RateInsertState { entries });
     app.add_resource(CurrentState(CommState::CommunicateOnly));
     app.add_update_system(
         dem_rate_insert,
@@ -129,7 +136,8 @@ fn run_rate_once(
         .unwrap()
         .get::<LateProbe>()
         .map_or(0, |probe| probe.rows.len());
-    let inserted = app.get_resource_ref::<RateInsertState>().unwrap().entries[0].total_inserted;
+    let entries = &app.get_resource_ref::<RateInsertState>().unwrap().entries;
+    let inserted = entries.iter().map(|entry| entry.total_inserted).collect();
     let comm_state = app.get_resource_ref::<CurrentState<CommState>>().unwrap().0;
     (atom, late_rows, inserted, comm_state)
 }
@@ -239,6 +247,47 @@ fn immediate_and_rate_share_fixed_seed_candidate_and_tag_streams() {
             "tag {tag} must have exactly one owner"
         );
     }
+}
+
+#[test]
+fn rate_blocks_of_one_step_do_not_overlap() {
+    let block = |min: f64, width: f64, radius: f64, rate: u32| InsertConfig {
+        radius: Some(RadiusSpec::Fixed(radius)),
+        region: Some(Region::Block {
+            min: [min; 3],
+            max: [min + width; 3],
+        }),
+        rate: Some(rate),
+        rate_limit: None,
+        ..rate_config(7)
+    };
+    let run = |blocks: Vec<InsertConfig>| {
+        let domain = unit_domain(0.0, 1.0);
+        let (atoms, _, counts, _) =
+            run_rate_blocks(Atom::new(), test_dem_registry(), domain, blocks);
+        (atoms, counts)
+    };
+    // Every point of the first two blocks lies within one contact distance of the other block.
+    let (atoms, counts) = run(vec![block(0.3, 0.01, 0.02, 1), block(0.3, 0.01, 0.02, 1)]);
+    assert_eq!((atoms.len(), counts), (1, vec![1, 0]));
+
+    // Large spheres after small ones, in one region.
+    let small = block(0.2, 0.4, 0.01, 40);
+    let (atoms, counts) = run(vec![small.clone(), block(0.2, 0.4, 0.05, 10)]);
+    assert!(counts[0] == 40 && counts[1] > 0, "{counts:?}");
+    for i in 0..atoms.len() {
+        for j in 0..i {
+            let gap = (0..3).map(|d| (atoms.pos[i][d] - atoms.pos[j][d]) as f64);
+            let distance = gap.map(|x| x * x).sum::<f64>().sqrt();
+            let contact = (atoms.cutoff_radius[i] + atoms.cutoff_radius[j]) as f64;
+            assert!(distance > contact, "{i} and {j}: {distance} of {contact}");
+        }
+    }
+
+    // A block that meets no other block keeps its stream of particles.
+    let (alone, _) = run(vec![small.clone()]);
+    let (both, _) = run(vec![small, block(0.8, 0.1, 0.05, 1)]);
+    assert_eq!(alone.pos[..], both.pos[..40]);
 }
 
 #[test]
