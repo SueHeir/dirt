@@ -241,13 +241,14 @@ fn a_run_that_is_resumed_twice_continues_the_run() {
     let case = Case::new("twice", [1, 1, 1]);
     let (expected, _) = case.run(BLOCKS, "", STEPS);
     case.run(BLOCKS, "interval = 100", 101);
-    // The first step of a resumed run has the number of the checkpoint, 100.
+    // The resumed run writes its checkpoint in step 150, after 151 steps.
     case.run(BLOCKS, "read = true\ninterval = 150", 51);
-    let (resumed, _) = case.run(BLOCKS, "read = true", STEPS - 152);
+    let (resumed, _) = case.run(BLOCKS, "read = true", STEPS - 151);
+    let tolerance = f64::max(1.0e-12, 10.0 * Real::EPSILON as f64);
     assert_eq!(resumed.len(), expected.len());
     for (tag, state) in &resumed {
         let error = (0..6).map(|k| (state[k] - expected[tag][k]).abs());
-        assert!(error.fold(0.0, f64::max) < 1.0e-5, "tag {tag}");
+        assert!(error.fold(0.0, f64::max) < tolerance, "tag {tag}");
     }
 }
 
