@@ -45,6 +45,10 @@ critical-damping ratio `β ∈ [0, 1]` (`γ = 2 β √(m*·K)` for forces,
 `2 β √(I*·K)` for moments) with reduced mass / reduced MOI of the pair;
 each channel accepts an optional raw-`γ` override.
 
+Without `dt` in `[[run]]`, the stiffness and the raw damping of the bonds also limit the automatic
+timestep. Add `DemBondPlugin` after the granular plugins for that; otherwise a warning says that the
+bonds are not covered.
+
 ## Breakage
 
 A bond breaks when the active criterion (`breakage::BreakageCriterion`)

@@ -41,6 +41,35 @@ particle insertion for Discrete Element Method (DEM) simulations on the SOIL sub
 | `RadiusSpec` / `RadiusDistribution` | Config | Fixed value or sampled radius distribution |
 | `same_body(dem, i, j)` | fn | True when atoms `i` and `j` share a rigid body |
 
+## Automatic timestep
+
+Without `dt` in `[[run]]`, each stage takes the smallest of these steps and prints which one it
+is when it is not the first:
+
+- 15% of the Rayleigh time of the smallest particle that is present or that a `rate` block can
+  add;
+- a fifth of the stability limit of Hooke contacts (six per particle, stiffest registered
+  material, so walls are included), of rolling and twisting springs, and of bonds;
+- in the first stage of a resumed run, the step of the checkpoint.
+
+A warning says when a limit cannot be known: no particle exists yet, or a Gaussian `rate` radius
+reaches zero. The step does not know the speed of impacts or forces from your own systems. Set
+`dt` for fast impacts between soft particles: 5 cm spheres of 10 MPa that hit at 20 m/s gain 12%
+energy at the automatic step.
+
+The Rayleigh time alone is not enough next to stiffer springs or smaller particles. Largest speed
+at the end of runs with 5 cm spheres of 10 MPa, whose Rayleigh limit is 0.64 ms:
+
+| Case | Rayleigh limit alone | Automatic step |
+|---|---|---|
+| 150 spheres at 2 m/s, Hertz contacts only | 6.3 m/s | 6.3 m/s (0.64 ms) |
+| Chain of 8, bond modulus 1e8 Pa | 17 000 m/s | 0.012 m/s (0.054 ms) |
+| Chain of 8, bond modulus 1e9 Pa | 180 000 m/s | 0.008 m/s (0.017 ms) |
+| 150 spheres at 2 m/s, Hooke `kn` = 1e7 N/m | 11 000 m/s | 5.8 m/s (0.042 ms) |
+| 150 spheres at 2 m/s, Hooke `kn` = 1e8 N/m | 110 000 m/s | 6.6 m/s (0.013 ms) |
+| 100 spheres of 5 mm from a `rate` block | 50 m/s | 2.8 m/s (0.064 ms) |
+| 100 spheres of 1 mm from a `rate` block | 2 700 m/s, 20 lost | 1.9 m/s (0.013 ms) |
+
 ## Restart
 
 A checkpoint records the steps done and how many particles each `rate` block has added, so a

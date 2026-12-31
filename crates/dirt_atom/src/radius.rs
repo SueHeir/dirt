@@ -77,6 +77,35 @@ impl RadiusSpec {
             .expect("radius distribution parameters must be validated before sampling")
     }
 
+    /// Smallest radius to expect, four standard deviations below the mean without a lower bound.
+    ///
+    /// Returns the mean as an error if a Gaussian distribution reaches zero there.
+    pub(crate) fn smallest(&self) -> Result<f64, f64> {
+        let distribution = match self {
+            RadiusSpec::Fixed(radius) => return Ok(*radius),
+            RadiusSpec::Distribution(distribution) => distribution,
+        };
+        match distribution {
+            RadiusDistribution::Uniform { min, .. } => Ok(*min),
+            RadiusDistribution::Gaussian { mean, std } => {
+                Some(mean - 4.0 * std).filter(|r| *r > 0.0).ok_or(*mean)
+            }
+            RadiusDistribution::Lognormal { mean, std } => {
+                let variance = (1.0 + (std / mean).powi(2)).ln();
+                Ok((mean.ln() - 0.5 * variance - 4.0 * variance.sqrt()).exp())
+            }
+            RadiusDistribution::Discrete { values, weights } => {
+                let used = values
+                    .iter()
+                    .zip(weights)
+                    .filter(|(_, weight)| **weight > 0.0);
+                Ok(used
+                    .map(|(radius, _)| *radius)
+                    .fold(f64::INFINITY, f64::min))
+            }
+        }
+    }
+
     /// Conservative upper bound on radius (for spatial hash cell sizing).
     pub fn try_max_radius(&self) -> Result<f64, String> {
         match self {

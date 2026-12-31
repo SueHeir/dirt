@@ -29,6 +29,22 @@
 //! friction = 0.4           # Coulomb friction coefficient (default 0.4)
 //! ```
 //!
+//! ## Automatic timestep
+//!
+//! Without `dt` in `[[run]]`, each stage takes the smallest of these steps and prints which one
+//! it is when it is not the first:
+//!
+//! - 15% of the Rayleigh time of the smallest particle that is present or that a `rate` block
+//!   can add;
+//! - a fifth of the stability limit of Hooke contacts (six per particle, stiffest registered
+//!   material, so walls are included), of rolling and twisting springs, and of bonds;
+//! - in the first stage of a resumed run, the step of the checkpoint.
+//!
+//! A warning says when a limit cannot be known: no particle exists yet, or a Gaussian `rate`
+//! radius reaches zero. The step does not know the speed of impacts or forces from your own
+//! systems. Set `dt` for fast impacts between soft particles: 5 cm spheres of 10 MPa that hit
+//! at 20 m/s gain 12% energy at the automatic step.
+//!
 //! ## Restart
 //!
 //! A checkpoint records the steps done and how many particles each `rate` block has added, so a
