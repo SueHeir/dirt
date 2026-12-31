@@ -1359,7 +1359,6 @@ impl MaterialTable {
             for j in 0..n {
                 // Geometric mean mixing for restitution
                 let e_ij = (self.restitution[i] * self.restitution[j]).sqrt();
-                let log_e = e_ij.ln();
                 // Damping coefficient β derived from the restitution so DIRT
                 // integrates the SAME normal-damping force as the reference DEM
                 // code (LAMMPS) for the same nominal restitution input:
@@ -1375,7 +1374,12 @@ impl MaterialTable {
                 //     realized COR = nominal e, but that DISAGREED with LAMMPS's
                 //     Tsuji model by up to 0.067 — the bug this reconciles.
                 self.beta_ij[i][j] = if self.contact_model == "hooke" {
-                    -log_e / (PI * PI + log_e * log_e).sqrt()
+                    if e_ij == 0.0 {
+                        1.0 // Critical damping in the limit e → 0.
+                    } else {
+                        let log_e = e_ij.ln();
+                        -log_e / (PI * PI + log_e * log_e).sqrt()
+                    }
                 } else {
                     hertz_beta_for_cor(e_ij)
                 };
@@ -1622,6 +1626,16 @@ friction = 0.4
     }
 }
 
+fn validate_model(field: &str, value: &str, supported: &[&str]) -> Result<(), AppError> {
+    if !supported.contains(&value) {
+        return Err(AppError::message(format!(
+            "ERROR: invalid [dem].{field} = {value:?}. Supported values are: {}.",
+            supported.join(", ")
+        )));
+    }
+    Ok(())
+}
+
 fn configure_dem_atom(app: &mut App) -> Result<(), AppError> {
     app.add_plugins(AtomPlugin);
 
@@ -1629,6 +1643,38 @@ fn configure_dem_atom(app: &mut App) -> Result<(), AppError> {
 
     let dem_config = Config::try_load::<DemConfig>(app, "dem")
         .map_err(|error| AppError::message(error.to_string()))?;
+
+    validate_model(
+        "contact_model",
+        &dem_config.contact_model,
+        &["hertz", "hooke", "mdr"],
+    )?;
+    validate_model(
+        "adhesion_model",
+        &dem_config.adhesion_model,
+        &["jkr", "dmt", "jkr_full"],
+    )?;
+    validate_model(
+        "rolling_model",
+        &dem_config.rolling_model,
+        &["constant", "sds", "type_c"],
+    )?;
+    validate_model(
+        "twisting_model",
+        &dem_config.twisting_model,
+        &["constant", "sds", "marshall"],
+    )?;
+    validate_model(
+        "tangential_model",
+        &dem_config.tangential_model,
+        &[
+            "history",
+            "linear_nohistory",
+            "mindlin_rescale",
+            "mindlin_rescale/force",
+            "mindlin_rescale_force",
+        ],
+    )?;
 
     // Ergonomics guard: contact_model = "hooke" silently ignores surface_energy
     // (JKR/DMT adhesion lives only on the Hertz path). Warn loudly instead of
@@ -1681,6 +1727,78 @@ fn set_dem_ntypes(mut atoms: ResMut<Atom>, material_table: Res<MaterialTable>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hooke_beta(e: f64) -> f64 {
+        let mut table = MaterialTable::new();
+        table.contact_model = "hooke".into();
+        table
+            .add(Material::new("glass", Elastic::new(8.7e9, 0.3, e)))
+            .unwrap();
+        table.build_pair_tables();
+        table.beta_ij[0][0]
+    }
+
+    #[test]
+    fn contact_input_zero_restitution_is_critical() {
+        let beta = hooke_beta(0.0);
+        assert_eq!(beta, 1.0);
+        assert!(beta.is_finite());
+    }
+
+    #[test]
+    fn contact_input_positive_restitution_bits() {
+        for e in [0.01_f64, 0.5, 0.95, 1.0] {
+            let log_e = (e * e).sqrt().ln();
+            let expected = -log_e / (PI * PI + log_e * log_e).sqrt();
+            assert_eq!(hooke_beta(e).to_bits(), expected.to_bits());
+        }
+    }
+
+    const MODEL_NAMES: &[(&str, &[&str])] = &[
+        ("contact_model", &["hertz", "hooke", "mdr"]),
+        ("adhesion_model", &["jkr", "dmt", "jkr_full"]),
+        ("rolling_model", &["constant", "sds", "type_c"]),
+        ("twisting_model", &["constant", "sds", "marshall"]),
+        (
+            "tangential_model",
+            &[
+                "history",
+                "linear_nohistory",
+                "mindlin_rescale",
+                "mindlin_rescale/force",
+                "mindlin_rescale_force",
+            ],
+        ),
+    ];
+
+    fn setup_model(field: &str, name: &str) -> Result<(), AppError> {
+        let mut app = App::new();
+        app.add_resource(Config::from_str(&format!("[dem]\n{field} = {name:?}")));
+        configure_dem_atom(&mut app)
+    }
+
+    #[test]
+    fn contact_input_rejects_unknown_models() {
+        for &(field, names) in MODEL_NAMES {
+            let error = match setup_model(field, "herz") {
+                Ok(()) => panic!("setup accepted {field} = herz: ()"),
+                Err(error) => error.to_string(),
+            };
+            assert!(error.contains(field) && error.contains("herz"), "{error}");
+            for name in names {
+                assert!(error.contains(name), "{error} missing {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn contact_input_accepts_supported_models() {
+        for &(field, names) in MODEL_NAMES {
+            for name in names {
+                setup_model(field, name).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn single_material_beta_and_friction() {
