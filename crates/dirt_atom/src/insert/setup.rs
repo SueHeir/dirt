@@ -52,12 +52,17 @@ density = 2500.0
     fn build(&self, app: &mut App) {
         app.add_resource(RateInsertState::default());
         app.add_resource(TimestepLimits::default());
+        app.add_resource(IncompleteStart::default());
         // Insertion must run AFTER domain decomposition so each rank's subdomain
         // bounds (sub_domain_low/high) are populated before atoms are placed —
         // parallel insertion filters candidates against those bounds.
         app.add_setup_system(
             dem_insert_atoms.after(soil_core::domain_read_input),
             ScheduleSetupSet::Setup,
+        )
+        .add_setup_system(
+            require_complete_start.run_if(first_stage_only()),
+            ScheduleSetupSet::PostSetup,
         )
         .add_setup_system(calculate_delta_time, ScheduleSetupSet::PostSetup)
         .add_setup_system(

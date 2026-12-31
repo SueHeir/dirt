@@ -1,4 +1,5 @@
 use super::*;
+use soil_core::{ParticlesWith, Read};
 
 /// Typed initialization record for a newly-created DEM SoA row. The store owns
 /// structural synchronization; this record only supplies DIRT-specific values.
@@ -156,6 +157,22 @@ pub(super) fn lookup_material_for_type(
 
 // ── Setup system: dem_insert_atoms ──────────────────────────────────────────
 
+/// Why a block at the start is incomplete, until it is known whether a checkpoint replaces it.
+#[derive(Default)]
+pub struct IncompleteStart(Option<String>);
+
+/// Stops every rank if a block at the start is incomplete and no checkpoint was loaded.
+pub(super) fn require_complete_start(
+    comm: Res<CommResource>,
+    particles: ParticlesWith<'_, Read<DemAtom>>,
+    mut incomplete: ResMut<IncompleteStart>,
+) {
+    if let Some(message) = incomplete.0.take() {
+        let loaded = particles.with(|dem| f64::from(u8::from(dem.was_loaded())));
+        assert!(comm.all_reduce_sum_f64(loaded) > 0.0, "{message}");
+    }
+}
+
 /// Setup system that processes all `[[particles.insert]]` blocks at simulation start.
 ///
 /// For each block: immediate random insertion places particles with overlap checking,
@@ -171,7 +188,9 @@ pub fn dem_insert_atoms(
     run_config: Res<RunConfig>,
     scheduler_manager: Res<SchedulerManager>,
     mut rate_state: ResMut<RateInsertState>,
+    incomplete: Option<ResMut<IncompleteStart>>,
 ) {
+    let mut incomplete = incomplete.filter(|_| scheduler_manager.index == 0);
     let index = scheduler_manager.index;
 
     // Determine if this stage should insert particles:
@@ -317,7 +336,7 @@ pub fn dem_insert_atoms(
                     }
                     // Every rank places the same particles, so all of them stop here.
                     if let (true, Some(other)) = (inserted < count, candidates.blocker()) {
-                        panic!(
+                        let message = format!(
                             "[[particles.insert]] {} found room for only {inserted} of {count} \
                              particles, because {} is in the way. Move or enlarge its region, or \
                              reduce the count of one of them. Two blocks may place particles in \
@@ -325,6 +344,11 @@ pub fn dem_insert_atoms(
                             names[names.len() - 1],
                             names[other],
                         );
+                        let Some(incomplete) = &mut incomplete else {
+                            panic!("{message}");
+                        };
+                        incomplete.0.get_or_insert(message);
+                        continue;
                     }
                     if inserted < count && comm.rank() == 0 {
                         eprintln!(

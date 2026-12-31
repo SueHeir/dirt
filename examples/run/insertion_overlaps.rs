@@ -4,6 +4,7 @@
 
 use dirt_core::prelude::*;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -43,7 +44,17 @@ fn messages(output: &Output) -> String {
 }
 
 /// Starts a run of one step; there are no particles if it stops early.
-fn start(blocks: &str, boundary: &str, [x, y, z]: [usize; 3]) -> (Output, Spheres) {
+fn start(blocks: &str, boundary: &str, grid: [usize; 3]) -> (Output, Spheres) {
+    static RUNS: AtomicUsize = AtomicUsize::new(0);
+    let run = RUNS.fetch_add(1, Ordering::Relaxed);
+    let name = format!("insertion_overlaps_{}_{run}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    let result = start_in(&dir, blocks, boundary, grid);
+    std::fs::remove_dir_all(&dir).unwrap();
+    result
+}
+
+fn start_in(dir: &Path, blocks: &str, boundary: &str, [x, y, z]: [usize; 3]) -> (Output, Spheres) {
     let config = format!(
         r#"
 [comm]
@@ -84,18 +95,11 @@ steps = 1
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let name = format!(
-        "insertion_overlaps_{}_{}",
-        std::process::id(),
-        RUNS.fetch_add(1, Ordering::Relaxed)
-    );
-    let dir = std::env::temp_dir().join(name);
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(dir).unwrap();
     let output = command
         .args(["--exact", "child", "--ignored", "--nocapture"])
         .env(CASE, config)
-        .env("INSERTION_OUTPUT", &dir)
+        .env("INSERTION_OUTPUT", dir)
         .output()
         .expect("start the child simulation");
     let mut spheres = Spheres::new();
@@ -107,7 +111,6 @@ steps = 1
             assert!(spheres.insert(row[0] as u32, sphere).is_none());
         }
     }
-    std::fs::remove_dir_all(&dir).unwrap();
     (output, spheres)
 }
 
@@ -121,7 +124,7 @@ fn child() {
     app.add_resource(Config::from_str(&config));
     app.add_resource(Input {
         filename: String::new(),
-        output_dir: None,
+        output_dir: std::env::var("INSERTION_OUTPUT").ok(),
     });
     app.add_plugins(CorePlugins)
         .add_plugins(GranularDefaultPlugins);
@@ -262,5 +265,26 @@ fn a_block_that_is_too_full_by_itself_only_warns() {
         assert!(output.status.success(), "{text}");
         assert_eq!(spheres.len(), placed);
         assert!(text.contains("Could only insert 1/2 particles"), "{text}");
+    }
+}
+
+#[test]
+fn a_checkpoint_replaces_blocks_that_do_not_fit() {
+    let spot = |x: f64| block(1, 0.001, [x, x + 1.0e-9]);
+    // The rate block after the refused one still adds its particles.
+    let rate = block(1, 0.0005, [0.005, 0.01]).replace("count = 1", "rate = 3");
+    let resumed = spot(0.02).repeat(2) + &rate + "[restart]\nread = true\n";
+    for &grid in LAYOUTS {
+        let name = format!("insertion_resume_{}_{grid:?}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let (output, _) = start_in(&dir, &resumed, "periodic", grid);
+        assert!(!output.status.success(), "no checkpoint: {grid:?}");
+        let written = spot(0.02) + &spot(0.03) + "[restart]\ninterval = 1\n";
+        let (output, before) = start_in(&dir, &written, "periodic", grid);
+        assert!(output.status.success(), "{}", messages(&output));
+        let (output, after) = start_in(&dir, &resumed, "periodic", grid);
+        assert!(output.status.success(), "{grid:?}: {}", messages(&output));
+        assert_eq!((before.len(), after.len()), (2, 5), "{grid:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
