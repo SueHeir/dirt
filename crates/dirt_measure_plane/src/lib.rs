@@ -268,7 +268,7 @@ pub struct MeasurePlanes {
 /// Reads `[[measure_plane]]` blocks from the TOML config and sets up:
 /// - A [`MeasurePlanes`] resource with per-plane runtime state
 /// - A crossing-detection system running at [`ParticleSimScheduleSet::PostFinalIntegration`]
-/// - A reporting system that writes averaged rates to [`Thermo`](soil_print::Thermo)
+/// - A reporting system that writes averaged rates to [`Thermo`]
 ///
 /// If no `[[measure_plane]]` blocks are configured, only an empty resource is
 /// inserted and no systems are registered.

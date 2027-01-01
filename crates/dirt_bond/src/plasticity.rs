@@ -100,7 +100,7 @@ pub enum BendingPlasticityConfig {
     /// `M^p = (4/3)·σ_0·r_b³`, then perfectly plastic at `M^p`.
     ///
     /// At config-build time this variant is expanded to a two-breakpoint
-    /// [`Piecewise`] in extreme-fibre-strain space with breakpoints
+    /// `Piecewise` in extreme-fibre-strain space with breakpoints
     /// `[σ_0/E_b, (32 − 3π)/(3π) · σ_0/E_b]` (Guo Eq. 33 in ε-space) and
     /// `slope_multipliers = [0.5, 0.0]`. The runtime envelope and return-map
     /// are the same machinery used by `Piecewise`.

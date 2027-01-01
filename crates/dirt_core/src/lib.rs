@@ -27,7 +27,7 @@
 //!
 //! # Architecture
 //!
-//! Every feature is implemented as a [`Plugin`](grass_app::Plugin) that
+//! Every feature is implemented as a [`Plugin`] that
 //! registers systems into a schedule. Plugins are grouped into **plugin groups**
 //! for convenience:
 //!
@@ -75,10 +75,10 @@
 //!
 //! | Crate | Description |
 //! |---|---|
-//! | [`grass_app`] | Application framework: [`App`](grass_app::App), [`Plugin`](grass_app::Plugin) trait, ECS-style resources, [`ScheduleSetupSet`](grass_app::ScheduleSetupSet) |
+//! | [`grass_app`] | Application framework: [`App`], [`Plugin`] trait, ECS-style resources, [`ScheduleSetupSet`] |
 //! | [`grass_scheduler`] | System scheduler with [`ScheduleSet`](grass_scheduler::ScheduleSet) ordering, hierarchical schedules |
-//! | [`grass_io`] | TOML config loading, multi-stage [`RunPlugin`](grass_io::RunPlugin), `SimClock` / `TermOut` / `Dump` plugins |
-//! | [`grass_mpi`] | MPI abstraction (`CommBackend`, `SingleProcessComm`, `MpiCommBackend`) |
+//! | `grass_io` | TOML config loading, multi-stage `RunPlugin`, `SimClock` / `TermOut` / `Dump` plugins |
+//! | `grass_mpi` | MPI abstraction (`CommBackend`, `SingleProcessComm`, `MpiCommBackend`) |
 //! | [`grass_derive`] | Derive macros for schedules and namespaces |
 //! | [`soil_core`] | Domain decomposition, atom data, regions, groups; re-exports `Config` / `InputPlugin` / `RunPlugin` from `grass_io` |
 //! | `neighbor` (in `soil_core`) | Bin-based neighbor list construction |
@@ -226,23 +226,23 @@ impl PluginGroup for CorePlugins {
 ///
 /// ## Plugin groups
 /// - [`CorePlugins`] — infrastructure (input, comm, domain, neighbor, run, print)
-/// - [`GranularDefaultPlugins`] — Hertz–Mindlin + rotational dynamics + particle insertion
+/// - `GranularDefaultPlugins` — Hertz–Mindlin + rotational dynamics + particle insertion
 ///
 /// ## DEM types
-/// - [`DemAtomPlugin`], [`DemConfig`], [`MaterialTable`], [`Material`] — DEM atom data and materials
-/// - [`DemAtomInsertPlugin`], [`ParticlesConfig`] — particle insertion
-/// - [`DemBondPlugin`] — inter-particle bonds
-/// - [`WallPlugin`], [`Walls`], [`WallDef`], [`WallPlane`] — wall definitions
-/// - [`ContactAnalysisPlugin`], [`ContactAnalysisConfig`] — contact statistics
-/// - [`MeasurePlanePlugin`], [`MeasurePlanes`], [`MeasurePlaneDef`] — measurement planes
+/// - `DemAtomPlugin`, `DemConfig`, `MaterialTable`, `Material` — DEM atom data and materials
+/// - `DemAtomInsertPlugin`, `ParticlesConfig` — particle insertion
+/// - `DemBondPlugin` — inter-particle bonds
+/// - `WallPlugin`, `Walls`, `WallDef`, `WallPlane` — wall definitions
+/// - `ContactAnalysisPlugin`, `ContactAnalysisConfig` — contact statistics
+/// - `MeasurePlanePlugin`, `MeasurePlanes`, `MeasurePlaneDef` — measurement planes
 ///
 /// ## Shared types
-/// - [`DeformPlugin`], [`DeformConfig`], [`DeformState`] — box deformation
-/// - [`FixesPlugin`], [`GravityPlugin`] — general-purpose fixes
+/// - `DeformPlugin`, `DeformConfig`, `DeformState` — box deformation
+/// - `FixesPlugin`, `GravityPlugin` — general-purpose fixes
 ///
 /// ## Core framework (via glob re-exports)
-/// - [`App`](grass_app::App), [`Plugin`](grass_app::Plugin),
-///   [`PluginGroup`](grass_app::PluginGroup) — application framework
+/// - [`App`], [`Plugin`],
+///   [`PluginGroup`] — application framework
 /// - [`Atom`](soil_core::Atom), [`Config`](soil_core::Config),
 ///   [`RunState`](soil_core::RunState) — core simulation types
 /// - [`Res`](grass_scheduler::Res), [`ResMut`](grass_scheduler::ResMut) — resource accessors

@@ -31,7 +31,7 @@ use soil_core::{register_atom_data, Config, ParticleSimScheduleSet};
 ///
 /// # Dependencies
 ///
-/// Requires `DemAtomPlugin` (provides [`MaterialTable`] and [`DemAtom`]).
+/// Requires `DemAtomPlugin` (provides [`MaterialTable`] and `DemAtom`).
 pub struct WallPlugin;
 
 impl Plugin for WallPlugin {

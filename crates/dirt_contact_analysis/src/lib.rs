@@ -263,7 +263,7 @@ pub struct ContactRecord {
 ///
 /// Records are cleared at the start of each contact-analysis pass and populated
 /// only on dump steps (when `interval > 0` and `step % interval == 0`).
-/// The [`dump_contact_records`] system writes them to CSV during
+/// The `dump_contact_records` system writes them to CSV during
 /// `PostFinalIntegration`.
 pub struct ContactOutput {
     /// Contact records collected during the current step's neighbor traversal.

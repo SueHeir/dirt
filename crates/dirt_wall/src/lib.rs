@@ -6,7 +6,7 @@
 //!
 //! Wall contacts reuse the same per-pair mixing tables as particle–particle
 //! contacts: the particle's material and the wall's `material` index a row of
-//! [`MaterialTable`] (`e_eff_ij`, `g_eff_ij`, `beta_ij`, `friction_ij`,
+//! `MaterialTable` (`e_eff_ij`, `g_eff_ij`, `beta_ij`, `friction_ij`,
 //! `rolling_friction_ij`, `twisting_friction_ij`, …). Because a wall is treated
 //! as infinitely massive and infinitely flat, the **effective radius is the
 //! particle radius** (`R* = particle_radius`) and the reduced mass is the
@@ -57,7 +57,7 @@
 //! | **Plane** | Infinite flat plane defined by a point and unit normal | `type = "plane"` |
 //! | **Cylinder** | Infinite cylinder along X/Y/Z axis with finite axial bounds | `type = "cylinder"` |
 //! | **Sphere** | Sphere defined by center and radius | `type = "sphere"` |
-//! | **Region** | Any [`Region`] shape used as a wall surface | `type = "region"` |
+//! | **Region** | Any `Region` shape used as a wall surface | `type = "region"` |
 //! | **Mesh** | Arbitrary binary/ASCII STL triangle mesh with BVH SDF and rigid motion | `type = "mesh"` |
 //!
 //! All wall types treat the wall as having infinite mass and infinite radius
@@ -147,10 +147,10 @@
 //! # Plugin Registration
 //!
 //! Add [`WallPlugin`] to your app. It depends on `DemAtomPlugin` (for
-//! [`MaterialTable`] and [`DemAtom`] data).
+//! `MaterialTable` and `DemAtom` data).
 //!
-//! Wall configuration is preflighted through [`Plugin::try_build`]. A malformed
-//! `[[wall]]` entry is returned as an [`AppError`] to the outer runner, which
+//! Wall configuration is preflighted through `Plugin::try_build`. A malformed
+//! `[[wall]]` entry is returned as an `AppError` to the outer runner, which
 //! owns formatting and MPI-consistent termination.
 //!
 //! # Systems

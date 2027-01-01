@@ -3,7 +3,7 @@
 //!
 //! Each [`MultisphereBody`] represents one rigid body composed of multiple sub-spheres.
 //! Bodies are stored in [`MultisphereBodyStore`] (one resource, not per-atom data).
-//! Sub-sphere atoms reference their body via `body_id` in [`ClumpAtom`].
+//! Sub-sphere atoms reference their body via `body_id` in `ClumpAtom`.
 
 use std::f64::consts::PI;
 

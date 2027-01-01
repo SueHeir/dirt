@@ -34,7 +34,7 @@ pub struct WallPlane {
     pub normal_y: f64,
     /// Z-component of the unit outward normal.
     pub normal_z: f64,
-    /// Index into [`MaterialTable`] for this wall's material properties.
+    /// Index into `MaterialTable` for this wall's material properties.
     pub material_index: usize,
     /// Optional name for runtime enable/disable.
     pub name: Option<String>,
@@ -106,7 +106,7 @@ pub struct WallCylinder {
     /// If `true`, particles live inside the cylinder and the contact normal
     /// points inward (toward the axis).
     pub inside: bool,
-    /// Index into [`MaterialTable`] for this wall's material properties.
+    /// Index into `MaterialTable` for this wall's material properties.
     pub material_index: usize,
     /// Optional name for runtime enable/disable.
     pub name: Option<String>,
@@ -138,7 +138,7 @@ pub struct WallSphere {
     /// If `true`, particles live inside the sphere and the contact normal
     /// points inward (toward the center).
     pub inside: bool,
-    /// Index into [`MaterialTable`] for this wall's material properties.
+    /// Index into `MaterialTable` for this wall's material properties.
     pub material_index: usize,
     /// Optional name for runtime enable/disable.
     pub name: Option<String>,
@@ -160,7 +160,7 @@ pub struct WallRegion {
     /// If `true`, particles live inside the region and the contact normal
     /// points inward (away from the surface, toward the interior).
     pub inside: bool,
-    /// Index into [`MaterialTable`] for this wall's material properties.
+    /// Index into `MaterialTable` for this wall's material properties.
     pub material_index: usize,
     /// Optional name for runtime enable/disable.
     pub name: Option<String>,
@@ -172,7 +172,7 @@ pub struct WallRegion {
 
 /// Collection of all wall types with per-wall active/inactive flags.
 ///
-/// Stored as a resource in the [`App`]. Individual walls can be disabled or
+/// Stored as a resource in the `App`. Individual walls can be disabled or
 /// enabled at runtime via [`deactivate_by_name`](Self::deactivate_by_name) and
 /// [`activate_by_name`](Self::activate_by_name).
 ///

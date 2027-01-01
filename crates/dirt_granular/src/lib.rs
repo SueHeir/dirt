@@ -198,7 +198,7 @@ pub const MAX_OVERLAP_WARNINGS: usize = 500;
 /// examples that consume that file, so ordinary runs don't emit it.
 ///
 /// Does **not** include infrastructure plugins (input, comm, domain, neighbor,
-/// run, print). Use [`CorePlugins`] to get all infrastructure.
+/// run, print). Use `CorePlugins` to get all infrastructure.
 ///
 /// # Usage
 /// ```rust,ignore

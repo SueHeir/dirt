@@ -279,16 +279,16 @@ pub struct BondConfig {
     pub bending_stiffness: f64,
 
     // ── Critical-damping ratios ─────────────────────────────────────────────
-    /// Normal damping ratio β ∈ [0,1]. Critical damping = 1.0. Default: `0.0`.
+    /// Normal damping ratio β ∈ \[0,1\]. Critical damping = 1.0. Default: `0.0`.
     #[serde(default)]
     pub beta_normal: f64,
-    /// Shear damping ratio β ∈ [0,1]. Default: `0.0`.
+    /// Shear damping ratio β ∈ \[0,1\]. Default: `0.0`.
     #[serde(default)]
     pub beta_shear: f64,
-    /// Twist damping ratio β ∈ [0,1]. Default: `0.0`.
+    /// Twist damping ratio β ∈ \[0,1\]. Default: `0.0`.
     #[serde(default)]
     pub beta_twist: f64,
-    /// Bending damping ratio β ∈ [0,1]. Default: `0.0`.
+    /// Bending damping ratio β ∈ \[0,1\]. Default: `0.0`.
     #[serde(default)]
     pub beta_bending: f64,
 

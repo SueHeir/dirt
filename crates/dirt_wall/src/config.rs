@@ -150,7 +150,7 @@ pub struct MeshWiggleDef {
 /// TOML definition of a single wall entry (`[[wall]]`).
 ///
 /// This is a union struct: different fields are relevant depending on `type`.
-/// See the [module-level docs](self) for TOML examples of each wall type.
+/// See the module-level docs for TOML examples of each wall type.
 #[derive(Deserialize, Clone)]
 pub struct WallDef {
     /// Wall type: `"plane"` (default), `"cylinder"`, `"sphere"`, `"region"`, or `"mesh"`.
@@ -202,8 +202,8 @@ pub struct WallDef {
     // ── Common fields ───────────────────────────────────────────────────
     /// Material name — must match a `[[dem.materials]]` entry.
     pub material: String,
-    /// Optional name for runtime enable/disable via [`Walls::deactivate_by_name`]
-    /// and [`Walls::activate_by_name`].
+    /// Optional name for runtime enable/disable via `Walls::deactivate_by_name`
+    /// and `Walls::activate_by_name`.
     #[serde(default)]
     pub name: Option<String>,
     /// Lower X bound for the plane wall's active region (default: −∞).

@@ -49,7 +49,7 @@ pub enum WallMotion {
 
 /// Update wall positions and velocities according to their motion mode.
 ///
-/// Runs in [`ParticleSimScheduleSet::PreInitialIntegration`] so walls are moved
+/// Runs in `ParticleSimScheduleSet::PreInitialIntegration` so walls are moved
 /// *before* the integration step each timestep. Advances `walls.time` by `dt`.
 pub fn wall_move(mut walls: ResMut<Walls>, atoms: Res<Atom>, comm: Option<Res<CommResource>>) {
     let dt = atoms.dt;
@@ -125,8 +125,8 @@ pub fn wall_move(mut walls: ResMut<Walls>, atoms: Res<Atom>, comm: Option<Res<Co
 
 /// Zero all per-wall force accumulators before the force computation pass.
 ///
-/// Runs in [`ParticleSimScheduleSet::PreForce`]. The accumulators are summed during
-/// [`wall_contact_force`] and read by servo controllers in the next
+/// Runs in `ParticleSimScheduleSet::PreForce`. The accumulators are summed during
+/// `wall_contact_force` and read by servo controllers in the next
 /// [`wall_move`] call.
 pub fn wall_zero_force_accumulators(mut walls: ResMut<Walls>) {
     for wall in &mut walls.planes {
@@ -150,7 +150,7 @@ pub fn wall_zero_force_accumulators(mut walls: ResMut<Walls>) {
 
 /// Reduce per-mesh reaction force and torque telemetry across MPI ranks.
 ///
-/// Runs in [`ParticleSimScheduleSet::PostForce`]. When no mesh walls are
+/// Runs in `ParticleSimScheduleSet::PostForce`. When no mesh walls are
 /// registered, performs zero MPI communication. When `CommResource` is absent
 /// (single-rank standalone tests), copies `local_telemetry` into `telemetry`.
 pub fn wall_reduce_mesh_telemetry(mut walls: ResMut<Walls>, comm: Option<Res<CommResource>>) {

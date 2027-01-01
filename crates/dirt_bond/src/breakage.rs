@@ -14,12 +14,12 @@
 //!
 //! | Criterion              | Tensile branch                                  | Shear branch                                     |
 //! |------------------------|-------------------------------------------------|--------------------------------------------------|
-//! | `AxialForce`           | `|F_n| > t[0]`                                  | `|F_t| > t[1]`                                   |
-//! | `AxialStress`          | `|F_n|/A > t[0]`                                | `|F_t|/A > t[1]`                                 |
-//! | `AxialStrain`          | `ε_axial > t[0]`                                | `|Δs|/L > t[1]`                                  |
-//! | `CombinedStress`       | `|F_n|/A + r_b·|M_bend|/I > t[0]`               | `|F_t|/A + r_b·|M_tor|/I_p > t[1]`               |
-//! | `CombinedStrain`       | `ε_axial + r_b·|κ_bend| > t[0]`                 | `|Δs|/L + r_b·|κ_tor| > t[1]`                    |
-//! | `InteractionLinearForce`  | single envelope: `Σ |L_i|/t[i] ≥ 1` over 4 force/moment channels                  |
+//! | `AxialForce`           | `\|F_n\| > t[0]`                                  | `\|F_t\| > t[1]`                                   |
+//! | `AxialStress`          | `\|F_n\|/A > t[0]`                                | `\|F_t\|/A > t[1]`                                 |
+//! | `AxialStrain`          | `ε_axial > t[0]`                                | `\|Δs\|/L > t[1]`                                  |
+//! | `CombinedStress`       | `\|F_n\|/A + r_b·\|M_bend\|/I > t[0]`               | `\|F_t\|/A + r_b·\|M_tor\|/I_p > t[1]`               |
+//! | `CombinedStrain`       | `ε_axial + r_b·\|κ_bend\| > t[0]`                 | `\|Δs\|/L + r_b·\|κ_tor\| > t[1]`                    |
+//! | `InteractionLinearForce`  | single envelope: `Σ \|L_i\|/t[i] ≥ 1` over 4 force/moment channels                  |
 //! | `InteractionLinearStress` | single envelope: `Σ stress_i/t[i] ≥ 1` over 4 stress channels                     |
 //! | `InteractionLinearStrain` | single envelope: `Σ strain_i/t[i] ≥ 1` over 4 strain channels                     |
 //!

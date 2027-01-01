@@ -841,7 +841,7 @@ fn integrate_bodies_final(atoms: Res<Atom>, mut bodies: ResMut<MultisphereBodySt
     }
 }
 
-/// Tracks the box bounds seen on the previous step so [`remap_bodies_on_box_resize`]
+/// Tracks the box bounds seen on the previous step so `remap_bodies_on_box_resize`
 /// can detect a resize and apply the matching affine COM transform.
 #[derive(Default)]
 pub struct ClumpBoxState {
