@@ -107,6 +107,11 @@ const CASES: &[Case] = &[
         balance: 20,
         ..PLAIN
     },
+    Case {
+        grid: [4, 1, 1],
+        balance: 20,
+        ..PLAIN
+    },
 ];
 
 /// Ends of the parts of the box along an axis with `n` ranks.
@@ -164,8 +169,12 @@ fn place(
             }
             if case.balance > 0 && d == 0 {
                 // Equal numbers in unequal parts, so that the first rank gets more than half.
-                let parts = [0.0, 0.55, 0.78, 1.0];
-                let k = id as usize % 3;
+                let parts: &[f64] = if case.grid[0] == 3 {
+                    &[0.0, 0.55, 0.78, 1.0]
+                } else {
+                    &[0.0, 0.55, 0.7, 0.85, 1.0]
+                };
+                let k = id as usize % case.grid[0];
                 let inside = (pick(1_000_000) as f64 + 0.5) / 1e6;
                 lamda[d] = parts[k] + (parts[k + 1] - parts[k]) * inside;
             }
