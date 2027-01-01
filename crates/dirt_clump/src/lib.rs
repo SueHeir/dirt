@@ -863,6 +863,7 @@ pub struct ClumpBoxState {
 fn remap_bodies_on_box_resize(
     mut bodies: ResMut<MultisphereBodyStore>,
     domain: Res<Domain>,
+    deform: Option<Res<DeformState>>,
     mut state: ResMut<ClumpBoxState>,
 ) {
     let new_low = domain.boundaries_low;
@@ -871,7 +872,19 @@ fn remap_bodies_on_box_resize(
         state.prev_low = new_low;
         state.prev_size = new_size;
         state.initialized = true;
-        return;
+        // The first step has already changed the box. Every style moves the faces by the same
+        // amount in each step of a stage, also if a resumed run is in the middle of one.
+        if let Some(deform) = deform.filter(|deform| deform.step > 0) {
+            let undone = 1.0 / deform.step as f64;
+            for (d, axis) in deform.axes.iter().enumerate() {
+                if let Some(axis) = axis {
+                    let high = new_low[d] + new_size[d];
+                    let low = new_low[d] - (new_low[d] - axis.lo_0) * undone;
+                    state.prev_low[d] = low;
+                    state.prev_size[d] = high - (high - axis.hi_0) * undone - low;
+                }
+            }
+        }
     }
     for d in 0..3 {
         let old_size = state.prev_size[d];
@@ -892,9 +905,9 @@ fn remap_bodies_on_box_resize(
 /// Gives the bodies the velocity profile that `DeformPlugin` gives the atoms when a shear starts.
 ///
 /// The atom velocities of a clump follow from its body, so the profile must be added to the body,
-/// at its center of mass. As for spheres, a later stage adds only the change of the shear rate, and
-/// the bodies get no spin, although the flow itself rotates at half the shear rate. A body whose
-/// spheres are all frozen or pinned stays where it is.
+/// at its center of mass. As for spheres, a later stage adds only the change of the shear rate, a
+/// run resumed during a shear adds nothing, and the bodies get no spin, although the flow itself
+/// rotates at half the shear rate. A body whose spheres are all frozen or pinned stays where it is.
 fn start_bodies_on_shear_profile(
     atoms: Res<Atom>,
     particles: ParticlesWith<'_, Read<ClumpAtom>>,
@@ -904,12 +917,8 @@ fn start_bodies_on_shear_profile(
     mut bodies: ResMut<MultisphereBodyStore>,
     domain: Res<Domain>,
     deform: Option<Res<DeformState>>,
-    mut last_rate: Local<f64>,
 ) {
-    let Some(rate) = deform.and_then(|deform| deform.shear_xy_rate) else {
-        return;
-    };
-    let change = rate - std::mem::replace(&mut *last_rate, rate);
+    let change = deform.map_or(0.0, |deform| deform.shear_added);
     if change != 0.0 {
         let center = 0.5 * (domain.boundaries_low[1] + domain.boundaries_high[1]);
         let freezes = fixes.iter().flat_map(|fixes| &fixes.freezes);

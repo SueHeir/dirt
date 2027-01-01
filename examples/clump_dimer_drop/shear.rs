@@ -125,7 +125,7 @@ region = {{ type = "block", min = [-0.5, 1.48, -0.5], max = [1.5, 1.5, 1.5] }}
         );
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "child", "--ignored", "--nocapture"])
-            .env(CASE, config)
+            .env(CASE, &config)
             .env(OUTPUT, &self.dir)
             .output()
             .expect("start the child simulation");
@@ -149,7 +149,8 @@ region = {{ type = "block", min = [-0.5, 1.48, -0.5], max = [1.5, 1.5, 1.5] }}
             };
             state[v[0] as usize].insert(v[1] as u32, particle);
         }
-        assert_eq!(state.each_ref().map(BTreeMap::len), [PARTICLES; 2]);
+        let spheres = PARTICLES + if config.contains("chains.csv") { 16 } else { 0 };
+        assert_eq!(state.each_ref().map(BTreeMap::len), [spheres, PARTICLES]);
         state
     }
 }
@@ -208,6 +209,7 @@ fn child() {
         .add_plugins(GranularDefaultPlugins)
         .add_plugins(GravityPlugin)
         .add_plugins(DeformPlugin)
+        .add_plugins(DemBondPlugin)
         .add_plugins(FixesPlugin)
         .add_plugins(SoilFixesPlugin)
         .add_plugins(ClumpPlugin);
@@ -266,6 +268,125 @@ fn a_shear_that_starts_after_a_restart_gives_the_profile() {
     case.run("", &[stage("settle", 5, "save_at_end = true\n")]);
     let resumed = case.run("[restart]\nread = true", &[stage("shear", 5, SHEAR)]);
     assert_on_profile(&resumed, 0.8);
+}
+
+/// Four chains of four bonded spheres along y, one of them across the y face.
+///
+/// They hit nothing: a collision makes rounding errors grow too fast for a comparison.
+fn chains(dir: &std::path::Path) -> String {
+    let mut rows = "x,y,z,radius\n".to_string();
+    for (x, y) in [(-0.3, -0.2), (0.1, 0.4), (0.5, 0.9), (1.31, 1.47)] {
+        for k in 0..4 {
+            let y = y + 0.018 * f64::from(k);
+            let y = if y < 1.5 { y } else { y - SIZE };
+            rows += &format!("{x},{y},0.61,0.01\n");
+        }
+    }
+    let file = dir.join("chains.csv");
+    std::fs::write(&file, rows).unwrap();
+    format!(
+        r#"
+[bonds]
+auto_bond = true
+bond_tolerance = 1.05
+youngs_modulus = 1.0e5
+shear_modulus = 4.0e4
+
+[[particles.insert]]
+source = "file"
+format = "csv"
+file = "{}"
+material = "glass"
+density = 2500.0
+columns = {{ x = 0, y = 1, z = 2, radius = 3 }}
+"#,
+        file.display()
+    )
+}
+
+#[test]
+fn a_run_resumed_twice_during_a_shear_continues() {
+    // Rounding errors of the soft chains grow quickly, so the run is short.
+    let steps = 100;
+    for format in ["bincode", "json"] {
+        let case = Case::new(format, 0.0);
+        let chains = chains(&case.dir);
+        let part =
+            |restart: &str| format!("{chains}\n[restart]\nformat = \"{format}\"\n{restart}\n");
+        let whole = case.run(&part(""), &[stage("shear", 3 * steps, SHEAR)]);
+        let interval = part(&format!("interval = {}", steps - 1));
+        case.run(&interval, &[stage("shear", steps, SHEAR)]);
+        let again = part(&format!("read = true\ninterval = {}", 2 * steps - 1));
+        case.run(&again, &[stage("shear", steps, SHEAR)]);
+        let resumed = case.run(&part("read = true"), &[stage("shear", steps, SHEAR)]);
+        let tilt = 0.8 * 1.0e-3 * 3.0 * steps as f64 * SIZE;
+        for (kind, (resumed, whole)) in resumed.iter().zip(&whole).enumerate() {
+            assert_eq!(resumed.len(), whole.len());
+            for (id, a) in resumed {
+                let b = whole[id];
+                // Both runs may show different periodic images.
+                let mut moved = [0, 1, 2].map(|d| a.pos[d] - b.pos[d]);
+                let rows = (moved[1] / SIZE).round();
+                moved[0] -= rows * tilt;
+                let faster = a.vel[0] - b.vel[0] - rows * 0.8 * SIZE;
+                for x in moved {
+                    let off = x - SIZE * (x / SIZE).round();
+                    assert!(off.abs() < 100.0 * TOLERANCE, "{format} {kind} {id}: {off}");
+                }
+                assert!(
+                    faster.abs() < 100.0 * TOLERANCE,
+                    "{format} {kind} {id}: {faster}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn clumps_follow_a_changing_box_from_the_first_step() {
+    // Length of y after 30 steps, over the length at the start.
+    for (style, scale) in [
+        ("style = \"erate\", rate = -2.0", 1.0 - 0.06),
+        ("style = \"vel\", velocity = -4.0", 1.0 - 0.06),
+        ("style = \"final\", lo = -0.4, hi = 1.3", 0.85),
+    ] {
+        let case = Case::new("size", 0.0);
+        let start = case.run("", &[stage("rest", 1, "")]);
+        let deform = format!("deform = {{ y = {{ {style} }} }}\n");
+        let squeeze = |steps: usize| [stage("squeeze", steps, &deform)];
+        let whole = case.run("", &squeeze(30));
+        // The checkpoints are written after 10 and 20 steps, in the middle of the stage.
+        case.run("[restart]\ninterval = 9", &squeeze(30)[..]);
+        keep_checkpoint(&case, 9);
+        case.run("[restart]\nread = true\ninterval = 19", &squeeze(20));
+        keep_checkpoint(&case, 19);
+        let resumed = case.run("[restart]\nread = true", &squeeze(10));
+        let center = if scale == 0.85 { 0.45 } else { CENTER };
+        for (kind, start) in start.iter().enumerate() {
+            for (id, p) in start {
+                let expected = center + scale * (p.pos[1] - CENTER);
+                for (run, state) in [("whole", &whole), ("resumed", &resumed)] {
+                    let y = state[kind][id].pos[1];
+                    assert!(
+                        (y - expected).abs() < 10.0 * TOLERANCE,
+                        "{style}, {run}, {kind} {id}: y = {y}, expected {expected}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Removes all checkpoints except that of `step`, as if the run had been killed after it.
+fn keep_checkpoint(case: &Case, step: usize) {
+    for file in std::fs::read_dir(case.dir.join("restart"))
+        .unwrap()
+        .flatten()
+    {
+        if file.file_name() != format!("restart_{step}_rank0.bin").as_str() {
+            std::fs::remove_file(file.path()).unwrap();
+        }
+    }
 }
 
 /// Holds the particles in the upper half of the box with `fix`.

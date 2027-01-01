@@ -101,7 +101,8 @@ and freezing some removes only their shares. The rest still acts at the centre o
 When a Lees–Edwards shear starts, each clump gets the velocity of the flow at its center of mass,
 as spheres do. It gets no spin. A later stage adds only the change of the shear rate. A clump whose
 spheres are all frozen or pinned stays where it is. Like a sphere, a clump that `insert_clump` adds
-after the start of the shear does not get the profile.
+after the start of the shear does not get the profile. A run resumed during a shear or a
+change of the box size continues it.
 
 ## Contact damping
 
