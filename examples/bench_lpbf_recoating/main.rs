@@ -249,9 +249,9 @@ fn pin_bed_and_settle_damp_forces(
             dem.torque[i] = [0.0; 3];
         } else if damp_active {
             let m = atoms.mass[i] as f64;
-            atoms.force[i][0] -= (gamma * m * atoms.vel[i][0] as f64) as Real;
-            atoms.force[i][1] -= (gamma * m * atoms.vel[i][1] as f64) as Real;
-            atoms.force[i][2] -= (gamma * m * atoms.vel[i][2] as f64) as Real;
+            atoms.force[i][0] -= (gamma * m * atoms.vel[i][0] as f64) as Accum;
+            atoms.force[i][1] -= (gamma * m * atoms.vel[i][1] as f64) as Accum;
+            atoms.force[i][2] -= (gamma * m * atoms.vel[i][2] as f64) as Accum;
         }
     }
 }
