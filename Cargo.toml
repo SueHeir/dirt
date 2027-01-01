@@ -99,6 +99,10 @@ name = "clump_restart"
 path = "examples/clump_dimer_drop/restart.rs"
 
 [[test]]
+name = "clump_rank_borders"
+path = "examples/clump_dimer_drop/rank_borders.rs"
+
+[[test]]
 name = "clump_shear"
 path = "examples/clump_dimer_drop/shear.rs"
 

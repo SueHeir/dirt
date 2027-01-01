@@ -942,172 +942,162 @@ fn start_bodies_on_shear_profile(
     }
 }
 
-/// Wrap body COM through periodic boundaries and update body image flags.
+/// Position of the spheres of every body while they are snapped to its centre of mass.
+///
+/// SOIL wraps and sends the spheres by these rounded positions, so the body must go by them too: in
+/// single precision its own position can lie on the other side of a face or border.
+fn snapped_positions(
+    atoms: &Atom,
+    bodies: &MultisphereBodyStore,
+    particles: &ParticlesWith<'_, Read<ClumpAtom>>,
+) -> Vec<[f64; 3]> {
+    let stored = |pos: [f64; 3]| pos.map(|x| x as Real as f64);
+    let coms = bodies.bodies.iter().map(|body| stored(body.com_pos));
+    let mut positions: Vec<_> = coms.collect();
+    particles.with(|clump| {
+        for i in 0..atoms.nlocal() as usize {
+            if let Some(body) = bodies.map(clump.body_id[i] as u32) {
+                positions[body] = atoms.pos[i].map(|x| x as f64);
+            }
+        }
+    });
+    positions
+}
+
+/// Moves every body to the periodic image that its spheres were wrapped to, and counts its image
+/// flags.
 ///
 /// Triclinic (Lees–Edwards) boxes wrap the COM in fractional (lamda) coordinates —
 /// so a gradient (y) crossing picks up the box x-tilt automatically — and apply the
 /// streaming-velocity remap to the COM velocity only (a uniform translation of a
 /// rigid body, adding no spurious spin; the body wraps as a unit so it never tears).
-fn pbc_multisphere_bodies(mut bodies: ResMut<MultisphereBodyStore>, domain: Res<Domain>) {
-    if domain.triclinic {
-        let periodic = domain.periodic_flags();
-        let bvel = domain.boundary_vel;
-        for body in &mut bodies.bodies {
+fn pbc_multisphere_bodies(
+    atoms: Res<Atom>,
+    particles: ParticlesWith<'_, Read<ClumpAtom>>,
+    mut bodies: ResMut<MultisphereBodyStore>,
+    domain: Res<Domain>,
+) {
+    let positions = snapped_positions(&atoms, &bodies, &particles);
+    let periodic = domain.periodic_flags();
+    for (body, position) in bodies.bodies.iter_mut().zip(positions) {
+        if domain.triclinic {
             let mut lam = domain.x2lamda(body.com_pos);
-            let mut dy = 0i32;
-            for d in 0..3 {
-                if periodic[d] {
-                    if lam[d] < 0.0 {
-                        lam[d] += 1.0;
-                        body.image[d] -= 1;
-                        if d == 1 {
-                            dy -= 1;
-                        }
-                    } else if lam[d] >= 1.0 {
-                        lam[d] -= 1.0;
-                        body.image[d] += 1;
-                        if d == 1 {
-                            dy += 1;
-                        }
-                    }
-                }
+            let target = domain.x2lamda(position);
+            let mut shift = [0.0; 3];
+            for d in (0..3).filter(|&d| periodic[d]) {
+                shift[d] = (lam[d] - target[d]).round();
+                lam[d] -= shift[d];
+                body.image[d] += shift[d] as i32;
             }
             body.com_pos = domain.lamda2x(lam);
-            if dy != 0 {
-                let s = dy as f64;
-                body.com_vel[0] -= s * bvel[0];
-                body.com_vel[1] -= s * bvel[1];
-                body.com_vel[2] -= s * bvel[2];
+            for d in 0..3 {
+                body.com_vel[d] -= shift[1] * domain.boundary_vel[d];
             }
-        }
-        return;
-    }
-
-    for body in &mut bodies.bodies {
-        for d in 0..3 {
-            if domain.is_periodic(d) {
-                let low = domain.boundaries_low[d];
-                let size = domain.size[d];
-                let high = low + size;
-                if body.com_pos[d] < low {
-                    body.com_pos[d] += size;
-                    body.image[d] -= 1;
-                } else if body.com_pos[d] >= high {
-                    body.com_pos[d] -= size;
-                    body.image[d] += 1;
-                }
+        } else {
+            for d in (0..3).filter(|&d| periodic[d]) {
+                let shift = ((body.com_pos[d] - position[d]) / domain.size[d]).round();
+                body.com_pos[d] -= shift * domain.size[d];
+                body.image[d] += shift as i32;
             }
         }
     }
 }
 
-/// Exchange bodies between processors when their COM leaves the local subdomain.
+/// Sends each body to the rank that owns the position of its spheres, where [`soil_core::exchange`]
+/// will send them.
 ///
-/// Follows the routing rule of [`soil_core::exchange`]: in each dimension a body moves
-/// one subdomain towards the nearest periodic image of its COM. Its sub-spheres are
-/// snapped to the COM, so they always take the same route.
+/// A body goes towards the nearest periodic image of that rank's subdomain first. If that is the
+/// long way round, which SOIL avoids for the spheres, it is passed on until it arrives.
 #[cfg(feature = "mpi_backend")]
 fn exchange_bodies(
     comm: Res<CommResource>,
     topo: Res<CommTopology>,
+    atoms: Res<Atom>,
+    particles: ParticlesWith<'_, Read<ClumpAtom>>,
     mut bodies: ResMut<MultisphereBodyStore>,
     domain: Res<Domain>,
 ) {
     let decomp = comm.processor_decomposition();
-
-    let mut lo_buf: Vec<f64> = Vec::new();
-    let mut hi_buf: Vec<f64> = Vec::new();
-
-    for dim in 0..3usize {
-        if decomp[dim] == 1 {
-            continue;
+    if decomp == [1; 3] {
+        return;
+    }
+    let mut positions = snapped_positions(&atoms, &bodies, &particles);
+    if domain.triclinic {
+        for position in &mut positions {
+            *position = domain.x2lamda(*position);
         }
+    }
+    let mut bodies_here: Vec<_> = std::mem::take(&mut bodies.bodies)
+        .into_iter()
+        .zip(positions)
+        .collect();
 
-        let lo_proc = topo.swap_directions[0][dim];
-        let hi_proc = topo.swap_directions[1][dim];
-
-        lo_buf.clear();
-        hi_buf.clear();
-        let mut lo_count = 0u32;
-        let mut hi_count = 0u32;
-
-        // Triclinic: classify the COM in fractional (lamda) coordinates against the
-        // lamda subdomain bounds (the box is a unit cube there).
-        let triclinic = domain.triclinic;
-        let box_size = if triclinic { 1.0 } else { domain.size[dim] };
+    for dim in (0..3).filter(|&dim| decomp[dim] > 1) {
+        let neighbors = [0, 1].map(|side| topo.swap_directions[side][dim]);
         let periodic = domain.is_periodic(dim);
-        let nearest_image = |delta: f64| {
-            if periodic && delta > 0.5 * box_size {
-                delta - box_size
-            } else if periodic && delta < -0.5 * box_size {
-                delta + box_size
-            } else {
-                delta
-            }
-        };
-        let (sub_lo, sub_hi) = if triclinic {
-            (domain.sub_lamda_low[dim], domain.sub_lamda_high[dim])
+        let (low, high, size) = if domain.triclinic {
+            (domain.sub_lamda_low[dim], domain.sub_lamda_high[dim], 1.0)
         } else {
-            (domain.sub_domain_low[dim], domain.sub_domain_high[dim])
+            let (low, high) = (domain.sub_domain_low[dim], domain.sub_domain_high[dim]);
+            (low, high, domain.size[dim])
         };
-        for i in (0..bodies.bodies.len()).rev() {
-            // Match the precision of the snapped atom positions.
-            let com = bodies.bodies[i].com_pos.map(|x| x as Real as f64);
-            let pos = if triclinic {
-                domain.x2lamda(com)[dim]
-            } else {
-                com[dim]
-            };
-            if nearest_image(pos - sub_lo) < 0.0 {
-                lo_count += 1;
-                bodies.bodies[i].pack(&mut lo_buf);
-                bodies.bodies.swap_remove(i);
-            } else if nearest_image(pos - sub_hi) >= 0.0 {
-                hi_count += 1;
-                bodies.bodies[i].pack(&mut hi_buf);
-                bodies.bodies.swap_remove(i);
+        for pass in 0..decomp[dim] {
+            let is_here = |position: &[f64; 3]| low <= position[dim] && position[dim] < high;
+            let (stay, leave): (Vec<_>, Vec<_>) = bodies_here
+                .into_iter()
+                .partition(|(_, position)| is_here(position));
+            bodies_here = stay;
+            // The first pass is always needed, and usually the only one.
+            if pass > 0 && comm.all_reduce_sum_f64(leave.len() as f64) == 0.0 {
+                break;
             }
-        }
-
-        lo_buf.push(lo_count as f64);
-        hi_buf.push(hi_count as f64);
-
-        // Send lo, receive from hi
-        if lo_proc != -1 && hi_proc != -1 {
-            let msg = comm.sendrecv_f64(lo_proc, &lo_buf, hi_proc);
-            unpack_bodies_from_msg(&msg, &mut bodies.bodies);
-        } else if lo_proc != -1 {
-            comm.send_f64(lo_proc, &lo_buf);
-        } else if hi_proc != -1 {
-            let msg = comm.recv_f64(hi_proc);
-            unpack_bodies_from_msg(&msg, &mut bodies.bodies);
-        }
-
-        // Send hi, receive from lo
-        if hi_proc != -1 && lo_proc != -1 {
-            let msg = comm.sendrecv_f64(hi_proc, &hi_buf, lo_proc);
-            unpack_bodies_from_msg(&msg, &mut bodies.bodies);
-        } else if hi_proc != -1 {
-            comm.send_f64(hi_proc, &hi_buf);
-        } else if lo_proc != -1 {
-            let msg = comm.recv_f64(lo_proc);
-            unpack_bodies_from_msg(&msg, &mut bodies.bodies);
+            let mut buffers = [Vec::new(), Vec::new()];
+            let mut counts = [0.0; 2];
+            for (body, position) in leave {
+                let below = if !periodic {
+                    position[dim] < low
+                } else if pass == 0 {
+                    let offset = position[dim] - 0.5 * (low + high);
+                    offset - size * (offset / size).round() < 0.0
+                } else {
+                    false
+                };
+                let side = usize::from(!below);
+                counts[side] += 1.0;
+                body.pack(&mut buffers[side]);
+                buffers[side].extend(position);
+            }
+            for side in 0..2 {
+                buffers[side].push(counts[side]);
+                let (to, from) = (neighbors[side], neighbors[1 - side]);
+                let message = match (to != -1, from != -1) {
+                    (true, true) => comm.sendrecv_f64(to, &buffers[side], from),
+                    (true, false) => {
+                        comm.send_f64(to, &buffers[side]);
+                        continue;
+                    }
+                    (false, true) => comm.recv_f64(from),
+                    (false, false) => continue,
+                };
+                unpack_bodies_from_msg(&message, &mut bodies_here);
+            }
         }
     }
 
+    bodies.bodies = bodies_here.into_iter().map(|(body, _)| body).collect();
     bodies.generate_map();
 }
 
-/// Unpack bodies from a received message buffer.
+/// Unpacks bodies, each followed by the position of its spheres, from a message of another rank.
 #[cfg(feature = "mpi_backend")]
-fn unpack_bodies_from_msg(msg: &[f64], bodies: &mut Vec<MultisphereBody>) {
-    let count = msg[msg.len() - 1] as usize;
-    let data = &msg[..msg.len() - 1];
+fn unpack_bodies_from_msg(msg: &[f64], bodies: &mut Vec<(MultisphereBody, [f64; 3])>) {
+    let (count, data) = msg.split_last().expect("the number of bodies");
     let mut pos = 0;
-    for _ in 0..count {
+    for _ in 0..*count as usize {
         let (body, consumed) = MultisphereBody::unpack(&data[pos..]);
-        bodies.push(body);
         pos += consumed;
+        bodies.push((body, [data[pos], data[pos + 1], data[pos + 2]]));
+        pos += 3;
     }
 }
 
