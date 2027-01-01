@@ -56,9 +56,7 @@ struct Case {
 impl Case {
     fn new(name: &str, grid: [usize; 3]) -> Self {
         let ranks: usize = grid.iter().product();
-        let dir = format!("rate_restart_{name}_{ranks}_{}", std::process::id());
-        let dir = std::env::temp_dir().join(dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = time_limit::new_dir(&format!("rate_restart_{name}_{ranks}"));
         Case { grid, dir }
     }
 
@@ -124,6 +122,7 @@ steps = {steps}
                 .env(CASE, config)
                 .env(OUTPUT, &self.dir)
                 .envs(print_last.then_some((PRINT_LAST, "1"))),
+            &self.dir,
         );
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);

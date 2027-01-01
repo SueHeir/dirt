@@ -6,7 +6,6 @@ use dirt_core::prelude::*;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "time_limit.rs"]
 mod time_limit;
@@ -48,10 +47,7 @@ fn messages(output: &Output) -> String {
 
 /// Starts a run of one step; there are no particles if it stops early.
 fn start(blocks: &str, boundary: &str, grid: [usize; 3]) -> (Output, Spheres) {
-    static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let run = RUNS.fetch_add(1, Ordering::Relaxed);
-    let name = format!("insertion_overlaps_{}_{run}", std::process::id());
-    let dir = std::env::temp_dir().join(name);
+    let dir = time_limit::new_dir("insertion_overlaps");
     let result = start_in(&dir, blocks, boundary, grid);
     std::fs::remove_dir_all(&dir).unwrap();
     result
@@ -98,12 +94,12 @@ steps = 1
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    std::fs::create_dir_all(dir).unwrap();
     let output = time_limit::output(
         command
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, config)
             .env("INSERTION_OUTPUT", dir),
+        dir,
     );
     let mut spheres = Spheres::new();
     for rank in 0..ranks {
@@ -278,8 +274,7 @@ fn a_checkpoint_replaces_blocks_that_do_not_fit() {
     let rate = block(1, 0.0005, [0.005, 0.01]).replace("count = 1", "rate = 3");
     let resumed = spot(0.02).repeat(2) + &rate + "[restart]\nread = true\n";
     for &grid in LAYOUTS {
-        let name = format!("insertion_resume_{}_{grid:?}", std::process::id());
-        let dir = std::env::temp_dir().join(name);
+        let dir = time_limit::new_dir("insertion_resume");
         let (output, _) = start_in(&dir, &resumed, "periodic", grid);
         assert!(!output.status.success(), "no checkpoint: {grid:?}");
         let written = spot(0.02) + &spot(0.03) + "[restart]\ninterval = 1\n";

@@ -6,7 +6,9 @@
 use dirt_core::prelude::*;
 use std::collections::BTreeMap;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[path = "time_limit.rs"]
+mod time_limit;
 
 const CASE: &str = "LATER_INSERTION_CONFIG";
 const OUTPUT: &str = "LATER_INSERTION_OUTPUT";
@@ -23,10 +25,7 @@ type Particles = BTreeMap<u32, [f64; 3]>;
 
 /// Runs a first stage with 150 particles, then one stage for each of `later`.
 fn run(later: &[&str], boundary: &str, [x, y, z]: [usize; 3]) -> Particles {
-    static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let run = RUNS.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("later_insertion_{}_{run}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = time_limit::new_dir("later_insertion");
     std::fs::write(
         dir.join("p.csv"),
         "x,y,z\n0.31,0.31,0.95\n0.62,0.31,0.95\n0.31,0.62,0.95\n",
@@ -79,12 +78,11 @@ region = {{ type = "block", min = [0.0, 0.0, 0.0], max = [1.0, 1.0, 0.7] }}
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    let output = command
+    let command = command
         .args(["--exact", "child", "--ignored", "--nocapture"])
         .env(CASE, config)
-        .env(OUTPUT, &dir)
-        .output()
-        .expect("start the child simulation");
+        .env(OUTPUT, &dir);
+    let output = time_limit::output(command, &dir);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),

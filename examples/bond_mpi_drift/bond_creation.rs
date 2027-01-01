@@ -34,7 +34,7 @@ struct Case {
 impl Case {
     /// Writes the beads, and a bond file with the bonds along x, which have type 3.
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("bond_creation_{name}_{}", std::process::id()));
+        let dir = time_limit::new_dir(&format!("bond_creation_{name}"));
         std::fs::create_dir_all(&dir).unwrap();
         let [nx, ny, nz] = BEADS;
         let mut beads = String::new();
@@ -126,7 +126,7 @@ steps = {STEPS}
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, config)
             .env(OUTPUT, &self.dir);
-        time_limit::output(&mut command)
+        time_limit::output(&mut command, &self.dir)
     }
 
     fn run(&self, bonds: &str, grid: [usize; 3]) -> State {

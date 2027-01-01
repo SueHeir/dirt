@@ -6,7 +6,6 @@ use dirt_core::dirt_atom::DemAtom;
 use dirt_core::prelude::*;
 use std::collections::BTreeMap;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "../run/time_limit.rs"]
 mod time_limit;
@@ -104,16 +103,13 @@ steps = 1
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let run = RUNS.fetch_add(1, Ordering::Relaxed);
-    let name = format!("clump_insertion_{}_{run}", std::process::id());
-    let dir = std::env::temp_dir().join(name);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = time_limit::new_dir("clump_insertion");
     let output = time_limit::output(
         command
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, config)
             .env(OUTPUT, &dir),
+        &dir,
     );
     let mut spheres = Spheres::new();
     for rank in 0..ranks {

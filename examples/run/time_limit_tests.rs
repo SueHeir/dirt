@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 #[path = "time_limit.rs"]
 mod time_limit;
 
-/// A script `name` in its own folder, which can count its starts in the file `starts`.
+/// A script `name` in its own folder, which counts its starts in the file `starts` and writes to
+/// the folder `work`.
 fn script(case: &str, name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("time_limit_{case}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = time_limit::new_dir(&format!("time_limit_{case}"));
+    std::fs::create_dir(dir.join("work")).unwrap();
     let file = dir.join(name);
     let text = format!(
         "#!/bin/sh\ncd {}\necho x >> starts\n{text}\n",
@@ -30,7 +30,8 @@ fn script(case: &str, name: &str, text: &str) -> PathBuf {
 fn run(file: &PathBuf, limit: u64) -> (Result<(i32, String), String>, usize) {
     let run = || {
         let (limit, quiet) = (Duration::from_secs(limit), Duration::from_secs(2));
-        time_limit::output_within(&mut Command::new(file), limit, quiet)
+        let work = file.with_file_name("work");
+        time_limit::output_within(&mut Command::new(file), &work, limit, quiet)
     };
     let result = catch_unwind(AssertUnwindSafe(run));
     let starts = std::fs::read_to_string(file.with_file_name("starts")).unwrap();
@@ -85,4 +86,39 @@ fn another_program_that_hangs_is_not_started_again() {
     let (result, starts) = run(&script("other", "program", "exec sleep 50"), 4);
     assert!(result.unwrap_err().contains("did not end within 4s"));
     assert_eq!(starts, 1);
+}
+
+#[test]
+fn a_failure_of_the_first_start_is_not_hidden_by_the_second() {
+    for sign in ["thread 'child' panicked at", "rank 1 exited on signal 11"] {
+        let text =
+            format!("[ $(wc -l < starts) = 1 ] && echo \"{sign}\" >&2 && exec sleep 50\nexit 0");
+        let (result, starts) = run(&script("hidden", "mpirun", &text), 60);
+        let message = result.unwrap_err();
+        assert!(
+            message.contains("failed, and passed when it was repeated"),
+            "{message}"
+        );
+        assert!(message.contains(sign), "{message}");
+        assert_eq!(starts, 2);
+    }
+}
+
+#[test]
+fn the_second_start_finds_the_files_of_the_first() {
+    let text = "cat work/old work/new\necho changed > work/old; echo made > work/new\n\
+                [ $(wc -l < starts) = 1 ] && exec sleep 50\nexit 0";
+    let file = script("files", "mpirun", text);
+    std::fs::write(file.with_file_name("work").join("old"), "before\n").unwrap();
+    let (result, starts) = run(&file, 60);
+    assert_eq!((result, starts), (Ok((0, "before\n".to_string())), 2));
+}
+
+#[test]
+fn two_folders_of_the_same_name_differ() {
+    let dirs = [(); 2].map(|()| time_limit::new_dir("time_limit_same"));
+    assert_ne!(dirs[0], dirs[1]);
+    for dir in dirs {
+        std::fs::remove_dir(dir).unwrap();
+    }
 }

@@ -1,9 +1,9 @@
 //! Runs a child process of a test with a time limit; included by tests that expect MPI errors.
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Much longer than any of these runs takes on a busy machine.
@@ -11,12 +11,29 @@ const LIMIT: Duration = Duration::from_secs(300);
 /// Time without a running rank after which `mpirun` itself hangs.
 const QUIET: Duration = Duration::from_secs(60);
 
+/// Creates a folder that no other test uses.
+///
+/// The process number alone is not enough: processes in containers can have the same one.
+pub fn new_dir(name: &str) -> PathBuf {
+    let base = std::env::temp_dir();
+    std::fs::create_dir_all(&base).unwrap();
+    (0..)
+        .map(|n| base.join(format!("{name}_{}_{n}", std::process::id())))
+        .find(|dir| match std::fs::create_dir(dir) {
+            Ok(()) => true,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
+            Err(error) => panic!("{}: {error}", dir.display()),
+        })
+        .unwrap()
+}
+
 /// Like [`Command::output`], but fails the test if the process does not end within [`LIMIT`].
 ///
-/// `mpirun` sometimes hangs after all of its ranks have ended. It is then started once more. A
-/// rank that still runs at the limit is a failure at once.
-pub fn output(command: &mut Command) -> Output {
-    output_within(command, LIMIT, QUIET)
+/// `mpirun` sometimes hangs after all of its ranks have ended. It is then started once more, with
+/// the files in `dir`, where the process writes, as they were before. A rank that still runs at
+/// the limit is a failure at once.
+pub fn output(command: &mut Command, dir: &Path) -> Output {
+    output_within(command, dir, LIMIT, QUIET)
 }
 
 enum End {
@@ -26,17 +43,45 @@ enum End {
     Limit,
 }
 
-pub fn output_within(command: &mut Command, limit: Duration, quiet: Duration) -> Output {
-    let (end, id, first) = attempt(command, limit, quiet);
-    let (end, id, output) = if let End::Mpirun = end {
+/// Signs of a failure in the output of a rank or of `mpirun`.
+const FAILURES: [&str; 4] = ["panicked", "FAILED", "MPI_ABORT", "exited on signal"];
+
+pub fn output_within(
+    command: &mut Command,
+    dir: &Path,
+    limit: Duration,
+    quiet: Duration,
+) -> Output {
+    let is_mpirun = Path::new(command.get_program()).ends_with("mpirun");
+    let before = is_mpirun.then(|| {
+        let before = new_dir("time_limit_before");
+        copy_files(dir, &before);
+        before
+    });
+    let (mut end, mut id, mut output) = attempt(command, limit, quiet);
+    if let (End::Mpirun, Some(before)) = (&end, &before) {
         // Not `eprintln!`, whose text `cargo test` hides if the test passes.
         let text =
             format!("RETRY: mpirun (process {id}) hangs although all of its ranks have ended\n");
         let _ = std::io::stderr().write_all(text.as_bytes());
-        attempt(command, limit, quiet)
-    } else {
-        (end, id, first)
-    };
+        std::fs::remove_dir_all(dir).unwrap();
+        copy_files(before, dir);
+        let first = (id, output.map(text_of));
+        (end, id, output) = attempt(command, limit, quiet);
+        // A failure that does not come back must not be lost with the first start.
+        let passed = matches!(end, End::Exit(status) if status.success());
+        let (id, [stdout, stderr]) = first;
+        assert!(
+            !passed
+                || !FAILURES
+                    .iter()
+                    .any(|sign| stdout.contains(sign) || stderr.contains(sign)),
+            "process {id} failed, and passed when it was repeated: {command:?}\n{stdout}\n{stderr}"
+        );
+    }
+    if let Some(before) = before {
+        std::fs::remove_dir_all(before).unwrap();
+    }
     let reason = match end {
         End::Exit(status) => {
             return Output {
@@ -50,20 +95,32 @@ pub fn output_within(command: &mut Command, limit: Duration, quiet: Duration) ->
         }
         End::Limit => format!("did not end within {limit:?}"),
     };
-    let [stdout, stderr] = output.map(|text| String::from_utf8_lossy(&text).into_owned());
+    let [stdout, stderr] = output.map(text_of);
     panic!("process {id} {reason}, and was killed: {command:?}\n{stdout}\n{stderr}");
+}
+
+fn text_of(bytes: Vec<u8>) -> String {
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Copies everything in `from` to the folder `to`.
+fn copy_files(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        if source.is_dir() {
+            copy_files(&source, &target);
+        } else {
+            std::fs::copy(source, target).unwrap();
+        }
+    }
 }
 
 /// How one start of `command` ended, its process, and its standard output and error.
 fn attempt(command: &mut Command, limit: Duration, quiet: Duration) -> (End, u32, [Vec<u8>; 2]) {
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    let call = CALLS.fetch_add(1, Ordering::Relaxed);
     // Files, because a rank that is left could keep a pipe open.
-    let path = |stream: &str| {
-        let name = format!("time_limit_{}_{call}_{stream}", std::process::id());
-        std::env::temp_dir().join(name)
-    };
-    let paths = [path("out"), path("err")];
+    let dir = new_dir("time_limit");
+    let paths = [dir.join("out"), dir.join("err")];
     let [out, err] = paths.clone().map(|path| File::create(path).unwrap());
     let mut child = command
         .stdin(Stdio::null())
@@ -71,7 +128,7 @@ fn attempt(command: &mut Command, limit: Duration, quiet: Duration) -> (End, u32
         .stderr(err)
         .spawn()
         .expect("start the child simulation");
-    let is_mpirun = std::path::Path::new(command.get_program()).ends_with("mpirun");
+    let is_mpirun = Path::new(command.get_program()).ends_with("mpirun");
     let end = wait(&mut child, limit, is_mpirun.then_some(quiet));
     if !matches!(end, End::Exit(_)) {
         // A working `mpirun` ends its ranks on SIGTERM; one that hangs needs SIGKILL.
@@ -80,11 +137,8 @@ fn attempt(command: &mut Command, limit: Duration, quiet: Duration) -> (End, u32
         let _ = child.kill();
         child.wait().unwrap();
     }
-    let text = paths.map(|path| {
-        let text = std::fs::read(&path).unwrap();
-        let _ = std::fs::remove_file(path);
-        text
-    });
+    let text = paths.map(|path| std::fs::read(path).unwrap());
+    let _ = std::fs::remove_dir_all(dir);
     (end, child.id(), text)
 }
 

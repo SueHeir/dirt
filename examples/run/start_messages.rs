@@ -5,7 +5,9 @@
 
 use dirt_core::prelude::*;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[path = "time_limit.rs"]
+mod time_limit;
 
 const CASE: &str = "START_MESSAGES_CONFIG";
 const OUTPUT: &str = "START_MESSAGES_OUTPUT";
@@ -31,7 +33,6 @@ fn run_in(
     restart: &str,
     [x, y, z]: [usize; 3],
 ) -> Run {
-    std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
         dir.join("p.csv"),
         "x,y,z\n0.2,0.2,0.2\n0.5,0.5,1.2\n0.7,0.7,0.7\n",
@@ -83,7 +84,7 @@ thermo = 1
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    let output = command
+    let command = command
         .args(["--exact", "child", "--ignored", "--nocapture"])
         .env(CASE, config)
         .env(OUTPUT, dir)
@@ -91,9 +92,8 @@ thermo = 1
             inserts
                 .starts_with(ONLY_CLUMPS_MARK)
                 .then_some((ONLY_CLUMPS, "1")),
-        )
-        .output()
-        .expect("start the child simulation");
+        );
+    let output = time_limit::output(command, dir);
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
@@ -108,9 +108,7 @@ thermo = 1
 }
 
 fn new_dir() -> std::path::PathBuf {
-    static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let run = RUNS.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("start_messages_{}_{run}", std::process::id()))
+    time_limit::new_dir("start_messages")
 }
 
 fn run(inserts: &str, boundary: &str, grid: [usize; 3]) -> Run {
@@ -348,7 +346,6 @@ fn a_complete_start_and_a_resumed_run_have_no_warning() {
     for &grid in LAYOUTS {
         let complete = FILE.replace("p.csv", "all.csv") + &block("count = 50", 0.1, 0.9);
         let dir = new_dir();
-        std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("all.csv");
         std::fs::write(&file, "x,y,z\n0.05,0.05,0.05\n").unwrap();
         let complete = complete.replace("all.csv", file.to_str().unwrap()) + &clumps(5, 0.1, 0.9);
