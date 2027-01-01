@@ -184,10 +184,12 @@ pub fn dem_rate_insert(
                 let size = size_name(&entry.prepared);
                 let block = format!("rate block {} ({material}, {size})", entry_idx + 1);
                 let warning = outside_warning(&block, dropped, inserted, "particles");
-                eprintln!(
+                // In one piece, as in `StartReport::print`.
+                let line = format!(
                     "WARNING: {warning} This was step {step}; later steps are not reported. \
-                     Dropped particles count towards `rate_limit`."
+                     Dropped particles count towards `rate_limit`.\n"
                 );
+                eprint!("{line}");
             }
         }
 
@@ -198,10 +200,11 @@ pub fn dem_rate_insert(
             comm_state.0 = CommState::FullRebuild;
         }
         if inserted > 0 && attempts >= max_attempts && comm.rank() == 0 {
-            eprintln!(
-                "WARNING: Rate insertion at step {} only placed {}/{} particles (max attempts reached)",
-                step, inserted, to_insert
+            let line = format!(
+                "WARNING: Rate insertion at step {step} only placed {inserted}/{to_insert} \
+                 particles (max attempts reached)\n"
             );
+            eprint!("{line}");
         }
     }
 }
