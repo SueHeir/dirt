@@ -818,6 +818,31 @@ fn every_position_in_a_tilted_box_has_one_owner() {
     assert_eq!(owners([0.5, 0.5, 1.0]), 0, "outside the box");
 }
 
+/// Also next to the upper face, and where the cell does not reach along the fixed axis.
+#[test]
+fn every_position_in_a_tilted_box_with_a_fixed_axis_has_one_owner() {
+    for (axis, low) in [0, 1, 2]
+        .into_iter()
+        .flat_map(|d| [(d, 0.0), (d, -0.7), (d, 1e5)])
+    {
+        let mut domain = Domain::new();
+        domain.triclinic = true;
+        domain.tilt = [0.45, 0.2, -0.3];
+        domain.boundary_type[axis] = soil_core::BoundaryType::Fixed;
+        (domain.boundaries_low, domain.boundaries_high) = ([low; 3], [low + 1.0; 3]);
+        domain.update_derived();
+        let places = || (0..10).map(|k| low + f64::from(k) / 10.0);
+        let places = || places().chain([(low + 1.0).next_down()]);
+        for x in places() {
+            for y in places() {
+                for z in places() {
+                    assert!(owns_position(&domain, &[x, y, z]), "{axis}: {x} {y} {z}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn bounded_sampling_draws_a_candidate_and_exhaustion_rejects_one() {
     let block = Region::Block {

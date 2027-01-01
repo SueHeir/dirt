@@ -72,7 +72,7 @@ use sampling::*;
 pub use configuration::{
     ColumnMapping, InsertConfig, ParticlesConfig, RateInsertEntry, RateInsertState,
 };
-pub use immediate::dem_insert_atoms;
+pub use immediate::{dem_insert_atoms, nearest_in_cell};
 pub use rate::dem_rate_insert;
 pub use report::{is_long_placement, kept_of, StartReport};
 pub use sampling::{PeriodicBox, SpatialHash};

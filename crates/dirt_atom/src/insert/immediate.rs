@@ -116,18 +116,34 @@ pub(super) fn discard_ghosts_before_insertion(
 
 /// Whether this rank stores a particle inserted at `pos`; exactly one does if it is in the box.
 ///
-/// A tilted cell does not fill the box, so there the periodic image inside the cell decides. SOIL
-/// moves the particle to it with the next rebuild.
+/// A tilted cell does not fill the box, so there [`nearest_in_cell`] decides. SOIL moves the
+/// particle into the cell with the next rebuild, or removes it beyond a fixed face.
 pub(super) fn owns_position(domain: &Domain, pos: &[f64; 3]) -> bool {
     if !domain.triclinic {
         return domain.owns(*pos);
     }
-    let mut lamda = domain.x2lamda(*pos);
-    for d in (0..3).filter(|&d| domain.is_periodic(d)) {
-        // Away from the faces, where rounding could leave the image without an owner.
-        lamda[d] = (lamda[d] - lamda[d].floor()).clamp(1.0e-12, 1.0 - 1.0e-12);
+    is_in_box(domain, pos) && domain.owns(nearest_in_cell(domain, *pos))
+}
+
+/// The periodic image of `pos` in the cell of a tilted box, moved to the nearest face along every
+/// fixed axis beyond which it lies. Exactly one rank owns it.
+pub fn nearest_in_cell(domain: &Domain, pos: [f64; 3]) -> [f64; 3] {
+    let largest = |values: &[f64]| values.iter().fold(0.0, |max: f64, x| max.max(x.abs()));
+    let offset = largest(&domain.boundaries_low).max(largest(&domain.boundaries_high));
+    let shortest = domain.size.into_iter().fold(f64::INFINITY, f64::min);
+    // Away from the faces, where rounding could leave the position without an owner.
+    let rounding = 64.0 * f64::EPSILON * (offset + largest(&domain.tilt)) / shortest;
+    let margin = rounding.clamp(1.0e-12, 0.5);
+    let mut lamda = domain.x2lamda(pos);
+    for (d, x) in lamda.iter_mut().enumerate() {
+        let boxes = if domain.is_periodic(d) {
+            x.floor()
+        } else {
+            0.0
+        };
+        *x = (*x - boxes).clamp(margin, 1.0 - margin);
     }
-    is_in_box(domain, pos) && domain.owns(domain.lamda2x(lamda))
+    domain.lamda2x(lamda)
 }
 
 /// Whether `pos` lies inside the whole box, so that one rank owns it.

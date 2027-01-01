@@ -207,8 +207,8 @@ use soil_print::{check_stage_end_save, write_restart, RestartConfig};
 use soil_core::CommTopology;
 
 use dirt_atom::{
-    is_long_placement, kept_of, BodyMass, CentralForce, DemAtom, PeriodicBox, SpatialHash,
-    StartReport,
+    is_long_placement, kept_of, nearest_in_cell, BodyMass, CentralForce, DemAtom, PeriodicBox,
+    SpatialHash, StartReport,
 };
 use dirt_fixes::FixesRegistry;
 use dirt_schedule::{
@@ -1467,9 +1467,12 @@ fn overlaps_own_image(def: &ClumpDef, random_orientation: bool, domain: &Domain)
 
 /// Whether this rank stores a clump inserted at `com`; exactly one does.
 ///
-/// It is the owner of the periodic image in the box, or of the nearest position in it if the clump
-/// lies beyond a face that is not periodic.
+/// It is the owner of the periodic image in the box or tilted cell, or of the nearest position in it
+/// if the clump lies beyond a face that is not periodic.
 fn owns_clump(domain: &Domain, com: [f64; 3]) -> bool {
+    if domain.triclinic {
+        return domain.owns(nearest_in_cell(domain, com));
+    }
     domain.owns(std::array::from_fn(|d| {
         let (low, high) = (domain.boundaries_low[d], domain.boundaries_high[d]);
         let boxes = if domain.is_periodic(d) {
@@ -1957,7 +1960,9 @@ mod tests {
     use super::*;
     use dirt_atom::{DemAtom, DemAtomPlugin, Elastic, Friction, Material};
     use dirt_test_utils::{ParticleFixture, ParticleSpec};
-    use soil_core::{Atom, AtomData, AtomDataRegistry, ParticleStoreError, SingleProcessComm};
+    use soil_core::{
+        Atom, AtomData, AtomDataRegistry, BoundaryType, ParticleStoreError, SingleProcessComm,
+    };
 
     /// A deliberately malformed extension used to prove that clump construction
     /// never commits its body resource before all particle rows are accepted.
@@ -2773,5 +2778,93 @@ material = "glass"
             "z-torque should be 0.0075, got {}",
             bodies.bodies[0].torque[2]
         );
+    }
+
+    /// The subdomains of 2 x 3 x 2 ranks with borders at uneven fractions of the box.
+    fn rank_domains(low: [f64; 3], tilt: [f64; 3], periodic: [bool; 3]) -> Vec<Domain> {
+        let cuts = [
+            &[0.0, 0.45, 1.0][..],
+            &[0.0, 0.3, 0.7, 1.0],
+            &[0.0, 0.6, 1.0],
+        ];
+        let size = [1.0, 2.0, 0.5];
+        let mut domains = Vec::new();
+        for rank in 0..12 {
+            let place = [rank / 6, rank / 2 % 3, rank % 2];
+            let mut domain = Domain::new();
+            domain.triclinic = tilt != [0.0; 3];
+            domain.tilt = tilt;
+            for d in 0..3 {
+                let [lower, upper] = [0, 1].map(|end| cuts[d][place[d] + end]);
+                domain.boundaries_low[d] = low[d];
+                domain.boundaries_high[d] = low[d] + size[d];
+                domain.sub_domain_low[d] = low[d] + lower * size[d];
+                domain.sub_domain_high[d] = low[d] + upper * size[d];
+                domain.sub_lamda_low[d] = lower;
+                domain.sub_lamda_high[d] = upper;
+                if !periodic[d] {
+                    domain.boundary_type[d] = BoundaryType::Fixed;
+                }
+            }
+            domain.update_derived();
+            domains.push(domain);
+        }
+        domains
+    }
+
+    /// Also outside the tilted cell, at its faces and borders, and beyond faces that are fixed.
+    #[test]
+    fn every_clump_position_has_one_owner() {
+        let steps = [-1.3, -1e-9, -1e-17, 0.0, 1e-17, 1e-9, 0.2];
+        let near = |ends: &'static [f64]| {
+            ends.iter()
+                .flat_map(move |end| steps.map(|step| end + step))
+        };
+        let xs = || near(&[0.0, 0.45, 1.0]);
+        let ys = || near(&[0.0, 0.3, 0.7, 1.0]);
+        let zs = || near(&[0.0, 0.6, 1.0]);
+        for tilt in [[0.0; 3], [0.45, 0.0, 0.0], [0.45, -0.3, 0.8]] {
+            for low in [[0.0; 3], [-0.7, 0.3, 1e5]] {
+                for fixed in [None, Some(0), Some(1), Some(2)] {
+                    let domains = rank_domains(low, tilt, [0, 1, 2].map(|d| Some(d) != fixed));
+                    let owners = |com| domains.iter().filter(|d| owns_clump(d, com)).count();
+                    let cell = rank_domains(low, tilt, [true; 3]).remove(0);
+                    for (x, y) in xs().flat_map(|x| ys().map(move |y| (x, y))) {
+                        for z in zs() {
+                            // Next to the faces of the cell, and next to those of the box.
+                            let plain = [x, y, z];
+                            let plain = [0, 1, 2].map(|d| low[d] + plain[d] * cell.size[d]);
+                            for com in [cell.lamda2x([x, y, z]), plain] {
+                                let count = owners(com);
+                                assert_eq!(count, 1, "{tilt:?} {low:?} {fixed:?} {com:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A clump in the cell belongs to the rank that owns its position, and so do its images.
+    #[test]
+    fn periodic_images_of_a_clump_in_a_tilted_box_have_the_same_owner() {
+        let domains = rank_domains([0.1, -0.2, 0.3], [0.45, -0.3, 0.8], [true; 3]);
+        let steps = || (0..9).map(|k| (f64::from(k) + 0.5) / 9.0);
+        for (x, y) in steps().flat_map(|x| steps().map(move |y| (x, y))) {
+            for z in steps() {
+                let com = domains[0].lamda2x([x, y, z]);
+                let owner = domains.iter().position(|domain| domain.owns(com));
+                for shift in [
+                    [0.0; 3],
+                    [1.0, 0.0, 0.0],
+                    [0.0, -1.0, 0.0],
+                    [-2.0, 1.0, 3.0],
+                ] {
+                    let image = domains[0].lamda2x([x + shift[0], y + shift[1], z + shift[2]]);
+                    let found = domains.iter().position(|domain| owns_clump(domain, image));
+                    assert_eq!((found, found.is_some()), (owner, true), "{com:?} {shift:?}");
+                }
+            }
+        }
     }
 }
