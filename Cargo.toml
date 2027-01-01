@@ -119,6 +119,10 @@ name = "later_insertion"
 path = "examples/run/later_insertion.rs"
 
 [[test]]
+name = "tilted_insertion"
+path = "examples/run/tilted_insertion.rs"
+
+[[test]]
 name = "bond_creation"
 path = "examples/bond_mpi_drift/bond_creation.rs"
 
