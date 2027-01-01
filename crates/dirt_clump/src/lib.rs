@@ -195,10 +195,11 @@ use serde::Deserialize;
 
 use soil_core::{
     register_atom_data, Accum, Atom, AtomDataRegistry, CommResource, CommState, Config, Domain,
-    GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
+    Group, GroupRegistry, Optional, ParticleSimScheduleSet, ParticleStore, ParticleStoreError,
     ParticlesWith, Read, Real, Region, RunConfig, RunState, ScheduleSetupSet, Write,
     DECIDE_REBUILD, EXCHANGE, PBC, UPDATE_CYCLE,
 };
+use soil_deform::DeformState;
 use soil_fixes::PinRegistry;
 use soil_print::{check_stage_end_save, write_restart, RestartConfig};
 
@@ -209,6 +210,7 @@ use dirt_atom::{
     is_long_placement, kept_of, BodyMass, CentralForce, DemAtom, PeriodicBox, SpatialHash,
     StartReport,
 };
+use dirt_fixes::FixesRegistry;
 use dirt_schedule::{
     CLUMP_EXCHANGE, CLUMP_FINAL_INTEGRATION, CLUMP_FORCE_AGGREGATION, CLUMP_GHOST_CUTOFF,
     CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_LOST_ATOM_CHECK, CLUMP_PBC,
@@ -471,6 +473,13 @@ impl Plugin for ClumpPlugin {
         app.add_update_system(
             remap_bodies_on_box_resize
                 .label(CLUMP_REMAP)
+                .before(CLUMP_INITIAL_INTEGRATION),
+            ParticleSimScheduleSet::InitialIntegration,
+        );
+
+        app.add_update_system(
+            start_bodies_on_shear_profile
+                .after(CLUMP_REMAP)
                 .before(CLUMP_INITIAL_INTEGRATION),
             ParticleSimScheduleSet::InitialIntegration,
         );
@@ -878,6 +887,50 @@ fn remap_bodies_on_box_resize(
     }
     state.prev_low = new_low;
     state.prev_size = new_size;
+}
+
+/// Gives the bodies the velocity profile that `DeformPlugin` gives the atoms when a shear starts.
+///
+/// The atom velocities of a clump follow from its body, so the profile must be added to the body,
+/// at its center of mass. As for spheres, a later stage adds only the change of the shear rate, and
+/// the bodies get no spin, although the flow itself rotates at half the shear rate. A body whose
+/// spheres are all frozen or pinned stays where it is.
+fn start_bodies_on_shear_profile(
+    atoms: Res<Atom>,
+    particles: ParticlesWith<'_, Read<ClumpAtom>>,
+    fixes: Option<Res<FixesRegistry>>,
+    pins: Option<Res<PinRegistry>>,
+    groups: Option<Res<GroupRegistry>>,
+    mut bodies: ResMut<MultisphereBodyStore>,
+    domain: Res<Domain>,
+    deform: Option<Res<DeformState>>,
+    mut last_rate: Local<f64>,
+) {
+    let Some(rate) = deform.and_then(|deform| deform.shear_xy_rate) else {
+        return;
+    };
+    let change = rate - std::mem::replace(&mut *last_rate, rate);
+    if change != 0.0 {
+        let center = 0.5 * (domain.boundaries_low[1] + domain.boundaries_high[1]);
+        let freezes = fixes.iter().flat_map(|fixes| &fixes.freezes);
+        let pins = pins.iter().flat_map(|pins| &pins.pins);
+        let names = freezes.map(|f| &f.group).chain(pins.map(|p| &p.group));
+        let holding: Vec<&Group> = groups
+            .iter()
+            .flat_map(|groups| names.clone().map(|name| groups.expect(name)))
+            .collect();
+        let is_free = |&i: &usize| !holding.iter().any(|group| group.mask.get(i) == Some(&true));
+        let free: HashSet<u32> = particles.with(|clump| {
+            let local = (0..atoms.nlocal() as usize).filter(is_free);
+            local.map(|i| clump.body_id[i] as u32).collect()
+        });
+        for body in &mut bodies.bodies {
+            if !free.contains(&body.id) {
+                continue;
+            }
+            body.com_vel[0] += change * (body.com_pos[1] - center);
+        }
+    }
 }
 
 /// Wrap body COM through periodic boundaries and update body image flags.

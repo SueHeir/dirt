@@ -48,10 +48,11 @@ isn't reached.
 > were run again with it, except the rigid cases of `monkey_shear` and the drum throughput of
 > `bench_lammps_head_to_head`.
 >
-> The rigid cases of `monkey_shear` are under review. Rigid clumps never get the velocity profile that
-> spheres get at the start of shear, so at low solid fraction their recorded stress mostly shows
+> The rigid cases of `monkey_shear` are under review. Rigid clumps did not get the velocity profile
+> that spheres got at the start of shear, so at low solid fraction their recorded stress mostly shows
 > clumps at rest ([details](monkey_shear/ANALYSIS.md)). The rods of `bench_rod_shear_aspect_ratio`
-> start at rest for the same reason.
+> started at rest for the same reason. The spheres of `monkey_shear` at Φ ≤ 0.1 are not steady: their
+> recorded temperature is 0.01 to 1.1 % of the steady one.
 
 **Evidence tiers** (decreasing strength): *Analytical* — a closed-form reference;
 *Cross-code* — agreement with LAMMPS, which tests implementation consistency under a

@@ -15,9 +15,10 @@ reference glass (`E 7.0e7, ν 0.245, e 0.926, μ 0.16, ρ 2500`). Per (type, Φ)
 protocol: loose insert → settle → quasi-static isotropic `erate` compress to the target
 Φ → constant-volume Lees–Edwards `xy erate` shear (γ̇ = 1.0 s⁻¹, strain ≈ 2).
 
-> **The rigid results are under review.** Rigid clumps never get the velocity profile that spheres
-> and bonded particles get at the start of shear, so at low Φ their recorded stress and temperature
-> mostly show clumps at rest. See [ANALYSIS.md](ANALYSIS.md).
+> **The rigid results are under review.** Rigid clumps did not get the velocity profile that spheres
+> and bonded particles got at the start of shear, so at low Φ their recorded stress and temperature
+> mostly show clumps at rest. The spheres at Φ ≤ 0.1 are not steady at a strain of 2: their recorded
+> temperature is 0.01 to 1.1 % of the steady one. See [ANALYSIS.md](ANALYSIS.md).
 
 ## Files
 - `main.rs` — the one binary (all shapes, chosen by config). Recorder reused verbatim

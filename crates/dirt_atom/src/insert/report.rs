@@ -42,7 +42,9 @@ impl StartReport {
     pub fn print(&mut self, comm: &CommResource) {
         for warning in std::mem::take(&mut self.warnings) {
             if comm.rank() == 0 {
-                eprintln!("WARNING: {warning}");
+                // In one piece, because `mpirun` can mix the output of ranks between two writes.
+                let line = format!("WARNING: {warning}\n");
+                eprint!("{line}");
             }
         }
     }

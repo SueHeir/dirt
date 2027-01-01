@@ -16,8 +16,8 @@ shear rate `γ̇ = 1.0 s⁻¹`, protocol *settle → compress → shear (target 
 > sphere for contact damping instead of the mass of the whole clump, and were not run again.
 
 > **The `rigid` results in shear, and every comparison with them, are under review.** At the start
-> of shear, spheres and bonded particles get the velocity profile of the flow. Rigid clumps never
-> get it: they start at rest, and only contacts can set them moving. Pressure and temperature are
+> of shear, spheres and bonded particles get the velocity profile of the flow. Rigid clumps did not
+> get it in these runs: they started at rest, and only contacts could set them moving. Pressure and temperature are
 > computed from the velocity relative to the full profile, so at low Φ they mostly show clumps at rest.
 >
 > - **Measured** in a separate small run of 100 spheres and 100 rigid two-sphere clumps: the slope
@@ -32,11 +32,19 @@ shear rate `γ̇ = 1.0 s⁻¹`, protocol *settle → compress → shear (target 
 >
 >   The insertion region leaves a margin at the box faces. With it, the values at rest are 10 to
 >   15 % lower.
-> - **Estimated**: the dilute spheres do get the profile, but collide too rarely to be called steady.
->   From the profile alone, a sphere has about 0.1 collisions in the whole strain of 2 at Φ = 0.025,
->   0.25 at 0.05 and 0.5 at 0.10.
+> - **Measured** in longer runs of the same sphere cases (strain 80, 80 and 50), which are not part of
+>   the record: the spheres at Φ ≤ 0.1 are far from steady at a strain of 2. They reach 90 % of their
+>   steady temperature after a strain of 37, 28 and 16. Steady values, against the recorded ones:
 >
-> The recorded values and verdicts below are unchanged. Nothing has been run again.
+>   | Φ | T steady | T recorded | p steady [Pa] | p recorded [Pa] | μ steady | μ recorded |
+>   |---|---|---|---|---|---|---|
+>   | 0.025 | 0.46 | 4.8e-5 | 32 | 6.24e-3 | 0.58 | 1.50 |
+>   | 0.05 | 0.11 | 9.1e-5 | 17 | 1.78e-2 | 0.57 | 1.39 |
+>   | 0.10 | 0.030 | 3.3e-4 | 11 | 2.04e-1 | 0.55 | 1.19 |
+>
+>   In the strain window of the record, the longer runs agree with the recorded values within 12 %.
+>
+> The recorded values and verdicts below are unchanged.
 
 > **Snapshot: 2026-07-04 20:47 UTC — the campaign is still running.** Four `rigid`
 > cells and three `bpm/high-Φ` cells were mid-flight or had aborted at snapshot time.
@@ -81,7 +89,7 @@ both (`phi_nom` and measured `phi_meas`).
   `monkey-shear-dt-stability-fix` goal — those blow-ups are physical, not a dt artifact.
 - **Only the sphere series (8/8) and `bpm/0.025` are fully steady.** Rigid Φ≤0.2 are still
   accumulating strain; their μ/Φ points below are **transient**, not steady rheology.
-  *Under review: "steady" is doubtful for the spheres at Φ ≤ 0.1, see the top of this page.*
+  *Under review: the spheres at Φ ≤ 0.1 are not steady, see the top of this page.*
 
 ## Results
 
@@ -165,8 +173,8 @@ driven by bond-mode heating rather than by packing alone.
 
 ## Honest status & follow-ups
 
-- **Under review:** the rigid values and the interlocking pressure amplification, and whether the
-  spheres at Φ ≤ 0.1 are steady, see the top of this page.
+- **Under review:** the rigid values and the interlocking pressure amplification, and the spheres
+  at Φ ≤ 0.1, which are not steady; see the top of this page.
 - **Solid:** full sphere μ(I)/Φ(I) baseline; the interlocking pressure amplification (rigid vs
   sphere, matched Φ); the Φ ≥ 0.3 compaction ceiling for both monkey types; bpm flexural heating.
 - **Provisional:** rigid Φ ≤ 0.2 are still running — μ/Φ points are transient (γ < 1.7). Re-run
@@ -247,7 +255,7 @@ is body-integrated — for rigid, cite dirt#44):
 > **Under review.** Bonded monkeys get the velocity profile at the start of shear. That alone gives
 > them about 84 J (calculated, ±5 % from their random positions), so most of the first 94 J is the
 > imposed flow and not heat from collisions. It gives the spheres about 83 J, close to their 77 J.
-> The rigid monkeys stay at 4 J because they never get the profile. The later growth of the energy
+> The rigid monkeys stay at 4 J because they did not get the profile. The later growth of the energy
 > is not explained by this.
 
 Two facts pin the mechanism:

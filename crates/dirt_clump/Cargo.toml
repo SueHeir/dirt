@@ -10,9 +10,11 @@ description = "Multisphere/clump rigid body composites for non-spherical DEM par
 soil_core = { workspace = true, default-features = false }
 grass_app.workspace = true
 grass_scheduler.workspace = true
+soil_deform = { workspace = true, default-features = false }
 soil_fixes = { workspace = true, default-features = false }
 soil_print = { workspace = true, default-features = false }
 dirt_atom.workspace = true
+dirt_fixes.workspace = true
 dirt_schedule.workspace = true
 serde.workspace = true
 toml.workspace = true
@@ -27,4 +29,3 @@ precision-single = ["soil_core/precision-single"]
 
 [dev-dependencies]
 dirt_test_utils.workspace = true
-dirt_fixes.workspace = true
