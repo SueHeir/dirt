@@ -3,7 +3,7 @@
 
 A sweep listed here is run, not promised to pass. The full suite currently contains
 sweeps with a recorded FAIL in VALIDATION.md or VERIFICATION.md: bench_convergence,
-bench_liquid_bridge_cohesion and bond_cantilever. Sweeps that are not run are listed
+bench_liquid_bridge_cohesion, bench_lpbf_recoating and bond_cantilever. Sweeps that are not run are listed
 with a reason, so the coverage decision can be reviewed.
 """
 
@@ -37,6 +37,14 @@ SMOKE_SWEEPS: list[Sweep] = [
     ("examples/bench_restart_determinism/sweep.py", ()),
     ("examples/bench_cundall_damping/sweep.py", ()),
     ("examples/bench_nohistory_tangential/sweep.py", ()),
+    # Times of the next six on four cores of a busy machine, with their builds: 16, 7, 5, 55, 33 and 54 s.
+    ("examples/material_pair_table_validation/sweep.py", ()),
+    ("examples/simulation_fixture_validation/sweep.py", ()),
+    ("examples/typed_schedule_validation/sweep.py", ()),
+    ("examples/bench_fiber_timestep/sweep.py", ()),
+    ("examples/bench_mankoc_silo/sweep.py", ()),
+    # Without `diagnostic` it always ends with an error: the paper has no curve to compare with.
+    ("examples/bench_cundall_strack_biaxial/sweep.py", ("diagnostic",)),
 ]
 
 # Broader no-MPI suite for scheduled/manual CI. It includes sweeps with a recorded FAIL
@@ -50,10 +58,12 @@ FULL_SWEEPS: list[Sweep] = [
     ("examples/bench_clump_insertion_determinism/sweep.py", ()),
     ("examples/bench_convergence/sweep.py", ()),
     ("examples/bench_cundall_damping/sweep.py", ()),
+    ("examples/bench_cundall_strack_biaxial/sweep.py", ("diagnostic",)),
     ("examples/bench_curtis_cantilever/sweep.py", ()),
     ("examples/bench_curtis_wet_fiber_breakage/sweep.py", ()),
     ("examples/bench_dmt_sjkr_cohesion/sweep.py", ()),
     ("examples/bench_fiber_crossover/sweep.py", ()),
+    ("examples/bench_fiber_timestep/sweep.py", ()),
     ("examples/bench_granular_conductivity/sweep.py", ()),
     ("examples/bench_hertz_rebound/sweep.py", ()),
     ("examples/bench_tsuji_target_cor/sweep.py", ()),
@@ -64,6 +74,9 @@ FULL_SWEEPS: list[Sweep] = [
     ("examples/bench_kharaz_oblique/sweep.py", ()),
     ("examples/bench_lebc_shear/sweep.py", ()),
     ("examples/bench_liquid_bridge_cohesion/sweep.py", ()),
+    # 17 minutes; one check fails, as recorded. The heaps need the command `full`.
+    ("examples/bench_lpbf_recoating/sweep.py", ()),
+    ("examples/bench_mankoc_silo/sweep.py", ()),
     ("examples/bench_marshall_twisting/sweep.py", ()),
     ("examples/bench_mdr_elastoplastic_normal/sweep.py", ()),
     ("examples/bench_mindlin_rescale_tangential/sweep.py", ()),
@@ -83,6 +96,9 @@ FULL_SWEEPS: list[Sweep] = [
     ("examples/bond_cantilever/sweep.py", ()),
     ("examples/fiber_bond/sweep.py", ()),
     ("examples/fiber_bond_breakage/sweep.py", ()),
+    ("examples/material_pair_table_validation/sweep.py", ()),
+    ("examples/simulation_fixture_validation/sweep.py", ()),
+    ("examples/typed_schedule_validation/sweep.py", ()),
 ]
 
 DOCUMENTED_EXCLUSIONS = {
@@ -90,13 +106,31 @@ DOCUMENTED_EXCLUSIONS = {
         "withheld in examples/VALIDATION.md; retained outside PR CI so it "
         "cannot be mistaken for a regression"
     ),
+    "examples/bench_haff_ensemble/sweep.py": (
+        "did not end within the limit of 30 minutes per sweep; the sphere, clump and rod "
+        "cases each have a sweep of their own in the full suite"
+    ),
+    "examples/bench_lammps_head_to_head/sweep.py": (
+        "compares with LAMMPS on up to 8 ranks, so it needs a LAMMPS binary, MPI and an idle machine"
+    ),
     "examples/bench_mpi_decomposition/sweep.py": (
         "requires MPI/default-feature runtime, while this workflow deliberately "
         "uses the stock no-MPI quickstart configuration"
     ),
+    "examples/bench_potyondy_cundall_bpm/sweep.py": (
+        "withheld in examples/VALIDATION.md: all three checks fail, because the specimen is "
+        "not calibrated (62 s)"
+    ),
+    "examples/bench_rod_shear_aspect_ratio/sweep.py": (
+        "under review in examples/VALIDATION.md, and its two trends are gone since rigid rods "
+        "start on the velocity profile of the shear (52 s)"
+    ),
     "examples/bond_mpi_drift/sweep.py": (
         "requires a two-rank MPI run, while this workflow deliberately uses the "
         "stock no-MPI quickstart configuration"
+    ),
+    "examples/particleswith_migration_validation/sweep.py": (
+        "compares with a build of an old revision, whose dependencies are on a server that is not public"
     ),
 }
 
