@@ -151,8 +151,14 @@ name = "coordination_ranks"
 path = "examples/contact_analysis_demo/coordination_ranks.rs"
 
 [[example]]
+name = "bench_angle_of_repose"
+path = "examples/bench_angle_of_repose/main.rs"
+test = true
+
+[[example]]
 name = "run"
 path = "examples/run/main.rs"
+test = true
 
 [[example]]
 name = "hello_bed"
@@ -181,10 +187,12 @@ path = "examples/clump_dimer_drop/main.rs"
 [[example]]
 name = "wall_servo_lid"
 path = "examples/wall_servo_lid/main.rs"
+test = true
 
 [[example]]
 name = "hopper"
 path = "examples/hopper/main.rs"
+test = true
 
 [[example]]
 name = "bench_polydisperse_mixing"
@@ -297,6 +305,7 @@ path = "examples/bench_column_collapse/main.rs"
 [[example]]
 name = "bench_hopper_beverloo"
 path = "examples/bench_hopper_beverloo/main.rs"
+test = true
 
 [[example]]
 name = "perf_mpi_scaling"
@@ -329,6 +338,7 @@ path = "examples/bench_curtis_wet_fiber_breakage/main.rs"
 [[example]]
 name = "bench_mankoc_silo"
 path = "examples/bench_mankoc_silo/main.rs"
+test = true
 
 [profile.release]
 opt-level = 3
@@ -413,3 +423,4 @@ path = "examples/bench_lammps_head_to_head/main.rs"
 [[example]]
 name = "bench_lpbf_recoating"
 path = "examples/bench_lpbf_recoating/main.rs"
+test = true

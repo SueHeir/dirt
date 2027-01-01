@@ -117,23 +117,6 @@ fn lift_when_settled(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn referenced_stages_exist_in_default_config() {
-        let config = Config::from_str(include_str!("config.toml"));
-        let stages = RunConfig::from_config(&config);
-        for expected in [FILL_STAGE, LIFT_STAGE] {
-            assert!(stages
-                .stages
-                .iter()
-                .any(|stage| stage.name.as_deref() == Some(expected)));
-        }
-    }
-}
-
 /// After the lift: once the heap has come to rest, dump every particle's final
 /// (x, y, z, radius) to data/repose_results.csv exactly once.
 fn record_when_settled(
@@ -201,4 +184,21 @@ fn record_when_settled(
         "Step {}: max speed = {:.3e} m/s — heap at rest, wrote {} particles -> {}",
         step, vmax, nlocal, results_file
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn referenced_stages_exist_in_default_config() {
+        let config = Config::from_str(include_str!("config.toml"));
+        let stages = RunConfig::from_config(&config);
+        for expected in [FILL_STAGE, LIFT_STAGE] {
+            assert!(stages
+                .stages
+                .iter()
+                .any(|stage| stage.name.as_deref() == Some(expected)));
+        }
+    }
 }

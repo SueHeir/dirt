@@ -175,21 +175,6 @@ fn record_discharge(
     write_csv(&tracker, &input, comm.rank());
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn referenced_stage_exists_in_default_config() {
-        let config = Config::from_str(include_str!("config.toml"));
-        let stages = RunConfig::from_config(&config);
-        assert!(stages
-            .stages
-            .iter()
-            .any(|stage| stage.name.as_deref() == Some(FLOWING_STAGE)));
-    }
-}
-
 fn write_csv(tracker: &DischargeTracker, input: &Input, rank: i32) {
     if rank != 0 {
         return;
@@ -207,4 +192,19 @@ fn write_csv(tracker: &DischargeTracker, input: &Input, rank: i32) {
         writeln!(f, "{:.10e},{},{:.10e}", t, c, m).unwrap();
     }
     println!("  discharge results -> {}", path);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn referenced_stage_exists_in_default_config() {
+        let config = Config::from_str(include_str!("config.toml"));
+        let stages = RunConfig::from_config(&config);
+        assert!(stages
+            .stages
+            .iter()
+            .any(|stage| stage.name.as_deref() == Some(FLOWING_STAGE)));
+    }
 }
