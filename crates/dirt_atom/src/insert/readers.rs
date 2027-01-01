@@ -15,7 +15,7 @@ pub(super) fn read_csv_particles(
     registry: &AtomDataRegistry,
     material_table: &MaterialTable,
     domain: &Domain,
-    max_tag: &mut u32,
+    next_tag: &mut u32,
 ) -> Result<Loaded, InsertFileError> {
     if insert.velocity.is_some() {
         return Err(InsertFileError::RandomVelocity);
@@ -155,11 +155,11 @@ pub(super) fn read_csv_particles(
                     cutoff_padding,
                     density,
                     mat_idx: row_mat_idx,
-                    tag: *max_tag,
+                    tag: *next_tag,
                 },
             );
         }
-        *max_tag += 1;
+        *next_tag += 1;
     }
 
     Ok(Loaded {
@@ -176,7 +176,7 @@ pub(super) fn read_lammps_dump_particles(
     registry: &AtomDataRegistry,
     material_table: &MaterialTable,
     domain: &Domain,
-    max_tag: &mut u32,
+    next_tag: &mut u32,
 ) -> Result<Loaded, InsertFileError> {
     let mat_name = insert
         .material
@@ -344,11 +344,11 @@ pub(super) fn read_lammps_dump_particles(
                         cutoff_padding,
                         density,
                         mat_idx: row_mat_idx,
-                        tag: *max_tag,
+                        tag: *next_tag,
                     },
                 );
             }
-            *max_tag += 1;
+            *next_tag += 1;
         }
     }
 
@@ -386,7 +386,7 @@ pub(super) fn read_lammps_data_particles(
     registry: &AtomDataRegistry,
     material_table: &MaterialTable,
     domain: &Domain,
-    max_tag: &mut u32,
+    next_tag: &mut u32,
 ) -> Result<Loaded, InsertFileError> {
     let mat_name = insert
         .material
@@ -618,11 +618,11 @@ pub(super) fn read_lammps_data_particles(
                     cutoff_padding,
                     density: pa.density,
                     mat_idx: row_mat_idx,
-                    tag: *max_tag,
+                    tag: *next_tag,
                 },
             );
         }
-        *max_tag += 1;
+        *next_tag += 1;
     }
 
     Ok(Loaded {

@@ -70,18 +70,10 @@ pub fn dem_rate_insert(
             .expect("rate insertion requires an aligned local/ghost particle layout");
     }
 
-    // Base tag must be globally consistent across ranks. (No all_reduce_max in
-    // the backend, so reduce -max with min and negate.) Tags advance only for
-    // accepted candidates, matching immediate insertion. Acceptance is globally
-    // replicated, so this remains rank-count invariant without another
-    // collective and rejected attempts cannot leave gaps in the accepted stream.
-    let local_max_tag = if atom.tag.is_empty() {
-        -1.0
-    } else {
-        atom.get_max_tag() as f64
-    };
-    let base_tag = (-comm.all_reduce_min_f64(-local_max_tag)) as i64 + 1;
-    let mut tag_cursor: u32 = base_tag.max(0) as u32;
+    // Tags advance only for accepted candidates, matching immediate insertion.
+    // Acceptance is globally replicated, so this remains rank-count invariant
+    // without another collective, and rejected attempts leave no gaps.
+    let mut tag_cursor = next_free_tag(&comm, &atom);
 
     // Replicated overlap scratch: ONLY the positions/radii accepted THIS step
     // (the global set of new atoms). It is identical on every rank because the

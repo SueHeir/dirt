@@ -75,6 +75,43 @@ pub(super) fn insert_single_particle(
     row.write_dem(&mut dem_data, i, mass);
 }
 
+/// The tag after the largest one on any rank, or 0 without particles; all ranks must call it.
+pub(super) fn next_free_tag(comm: &CommResource, atom: &Atom) -> u32 {
+    let largest = atom.tag.iter().max().map_or(-1.0, |&tag| f64::from(tag));
+    // The backend has no maximum, so take the minimum of the negative values.
+    (1.0 - comm.all_reduce_min_f64(-largest)) as u32
+}
+
+/// Whether the config of this stage has insertion blocks.
+///
+/// Later stages insert only what their own `[[run]]` block names.
+fn inserts_in_stage(run_config: &RunConfig, index: usize) -> bool {
+    index == 0
+        || (index < run_config.num_stages()
+            && run_config
+                .current_stage(index)
+                .overrides
+                .contains_key("particles"))
+}
+
+/// Removes the ghosts before a later stage inserts, since new particles must come before them.
+pub(super) fn discard_ghosts_before_insertion(
+    mut atom: ResMut<Atom>,
+    registry: Res<AtomDataRegistry>,
+    run_config: Res<RunConfig>,
+    scheduler_manager: Res<SchedulerManager>,
+    mut comm_state: ResMut<CurrentState<CommState>>,
+) {
+    let index = scheduler_manager.index;
+    if index > 0 && inserts_in_stage(&run_config, index) {
+        ParticleStore::new(&mut atom, &registry)
+            .discard_ghosts()
+            .expect("insertion requires an aligned local/ghost particle layout");
+        // The first step must create them again on every rank, even if no particle is new.
+        comm_state.0 = CommState::FullRebuild;
+    }
+}
+
 // ── Helper: subdomain ownership ─────────────────────────────────────────────
 
 /// Whether `pos` lies inside this rank's subdomain, using a half-open interval
@@ -184,16 +221,7 @@ pub fn dem_insert_atoms(
     let report = report.as_deref_mut().unwrap_or(&mut unprinted);
     let index = scheduler_manager.index;
 
-    // Determine if this stage should insert particles:
-    // - First stage: use top-level [particles] (backward compat) or stage overrides
-    // - Later stages: only if the stage's [[run]] block explicitly has particles
-    let has_stage_particles = index < run_config.num_stages()
-        && run_config
-            .current_stage(index)
-            .overrides
-            .contains_key("particles");
-
-    let particles_config: ParticlesConfig = if has_stage_particles || index == 0 {
+    let particles_config: ParticlesConfig = if inserts_in_stage(&run_config, index) {
         stage_overrides.section("particles")
     } else {
         ParticlesConfig::default()
@@ -209,11 +237,7 @@ pub fn dem_insert_atoms(
     // and likewise filtered to the local subdomain.
     if let Some(ref inserts) = particles_config.insert {
         {
-            // Tags must be globally unique and identical across ranks, so seed the
-            // running tag from the global max (reduced) rather than the local max.
-            // (No all_reduce_max in the backend, so reduce -max with min and negate.)
-            let local_max_tag = atom.get_max_tag() as f64;
-            let mut max_tag = (-comm.all_reduce_min_f64(-local_max_tag)) as u32;
+            let mut next_tag = next_free_tag(&comm, &atom);
             // One overlap check for all random blocks.
             let mut candidates: Option<CandidateGenerator> = None;
             // How error messages call the random blocks so far.
@@ -228,7 +252,7 @@ pub fn dem_insert_atoms(
                         &registry,
                         &material_table,
                         &domain,
-                        &mut max_tag,
+                        &mut next_tag,
                     )
                     .expect("file insertion was fully parsed during fallible plugin preflight");
                     if comm.rank() == 0 {
@@ -321,8 +345,8 @@ pub fn dem_insert_atoms(
                         let Some(candidate) = candidates.next(&prepared) else {
                             continue;
                         };
-                        let tag = max_tag;
-                        max_tag += 1;
+                        let tag = next_tag;
+                        next_tag += 1;
 
                         // Materialize into the Atom arrays only if this rank owns the
                         // position (half-open interval, matching exchange() ownership).
@@ -387,7 +411,7 @@ pub(super) fn insert_from_file(
     registry: &AtomDataRegistry,
     material_table: &MaterialTable,
     domain: &Domain,
-    max_tag: &mut u32,
+    next_tag: &mut u32,
 ) -> Result<Loaded, InsertFileError> {
     let file_path = insert
         .file
@@ -412,7 +436,7 @@ pub(super) fn insert_from_file(
             registry,
             material_table,
             domain,
-            max_tag,
+            next_tag,
         ),
         "lammps_dump" => read_lammps_dump_particles(
             insert,
@@ -421,7 +445,7 @@ pub(super) fn insert_from_file(
             registry,
             material_table,
             domain,
-            max_tag,
+            next_tag,
         ),
         "lammps_data" => read_lammps_data_particles(
             insert,
@@ -430,7 +454,7 @@ pub(super) fn insert_from_file(
             registry,
             material_table,
             domain,
-            max_tag,
+            next_tag,
         ),
         other => Err(InsertFileError::UnknownFormat {
             format: other.to_string(),

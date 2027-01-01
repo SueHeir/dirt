@@ -103,6 +103,10 @@ name = "clump_shear"
 path = "examples/clump_dimer_drop/shear.rs"
 
 [[test]]
+name = "later_insertion"
+path = "examples/run/later_insertion.rs"
+
+[[test]]
 name = "bond_creation"
 path = "examples/bond_mpi_drift/bond_creation.rs"
 

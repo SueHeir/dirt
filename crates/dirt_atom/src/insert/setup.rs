@@ -73,6 +73,7 @@ density = 2500.0
         // Insertion must run AFTER domain decomposition so each rank's subdomain
         // bounds (sub_domain_low/high) are populated before atoms are placed —
         // parallel insertion filters candidates against those bounds.
+        app.add_setup_system(discard_ghosts_before_insertion, ScheduleSetupSet::Setup);
         app.add_setup_system(
             dem_insert_atoms.after(soil_core::domain_read_input),
             ScheduleSetupSet::Setup,
@@ -301,14 +302,14 @@ pub(super) fn validate_file_insert(
     registry
         .register_for_atoms(DemAtom::default(), &atom)
         .expect("fresh registry accepts DemAtom");
-    let mut max_tag = 0;
+    let mut next_tag = 0;
     insert_from_file(
         insert,
         &mut atom,
         &registry,
         materials,
         &Domain::default(),
-        &mut max_tag,
+        &mut next_tag,
     )
     .map(|_| ())
 }
