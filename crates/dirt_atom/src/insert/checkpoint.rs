@@ -119,13 +119,15 @@ pub(super) fn resume_rate_insertion(
                 continue; // the block had not started
             }
             if let (Some(limit), 0) = (entry.config.rate_limit, comm.rank()) {
-                eprintln!(
+                // In one write, so that the output of another rank cannot split it.
+                let text = format!(
                     "WARNING: the checkpoint does not record how many particles rate insertion \
                      has added. Rate block {} continues with {} of at most {limit}, the number \
-                     its rate and interval give for the {steps_done} steps done.",
+                     its rate and interval give for the {steps_done} steps done.\n",
                     n + 1,
                     entry.total_inserted,
                 );
+                eprint!("{text}");
             }
         }
         return;
