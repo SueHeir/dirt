@@ -1043,12 +1043,7 @@ fn exchange_bodies(
     if decomp == [1; 3] {
         return;
     }
-    let mut positions = snapped_positions(&atoms, &bodies, &particles);
-    if domain.triclinic {
-        for position in &mut positions {
-            *position = domain.x2lamda(*position);
-        }
-    }
+    let positions = snapped_positions(&atoms, &bodies, &particles);
     let mut bodies_here: Vec<_> = std::mem::take(&mut bodies.bodies)
         .into_iter()
         .zip(positions)
@@ -1064,10 +1059,9 @@ fn exchange_bodies(
             (low, high, domain.size[dim])
         };
         for pass in 0..decomp[dim] {
-            let is_here = |position: &[f64; 3]| low <= position[dim] && position[dim] < high;
             let (stay, leave): (Vec<_>, Vec<_>) = bodies_here
                 .into_iter()
-                .partition(|(_, position)| is_here(position));
+                .partition(|(_, position)| domain.owns_along(*position)[dim]);
             bodies_here = stay;
             // The first pass is always needed, and usually the only one.
             if pass > 0 && comm.all_reduce_sum_f64(leave.len() as f64) == 0.0 {
@@ -1076,10 +1070,15 @@ fn exchange_bodies(
             let mut buffers = [Vec::new(), Vec::new()];
             let mut counts = [0.0; 2];
             for (body, position) in leave {
+                let x = if domain.triclinic {
+                    domain.x2lamda(position)[dim]
+                } else {
+                    position[dim]
+                };
                 let below = if !periodic {
-                    position[dim] < low
+                    x < low
                 } else if pass == 0 {
-                    let offset = position[dim] - 0.5 * (low + high);
+                    let offset = x - 0.5 * (low + high);
                     offset - size * (offset / size).round() < 0.0
                 } else {
                     false
@@ -1466,20 +1465,21 @@ fn overlaps_own_image(def: &ClumpDef, random_orientation: bool, domain: &Domain)
     })
 }
 
-/// Whether this rank owns a clump at `com`; every position has exactly one owner.
-fn owns_clump(domain: &Domain, comm: &CommResource, com: [f64; 3]) -> bool {
-    let rank = comm.processor_position();
-    let ranks = comm.processor_decomposition();
-    (0..3).all(|d| {
-        let from_low = com[d] - domain.boundaries_low[d];
-        let x = if domain.is_periodic(d) {
-            com[d] - (from_low / domain.size[d]).floor() * domain.size[d]
+/// Whether this rank stores a clump inserted at `com`; exactly one does.
+///
+/// It is the owner of the periodic image in the box, or of the nearest position in it if the clump
+/// lies beyond a face that is not periodic.
+fn owns_clump(domain: &Domain, com: [f64; 3]) -> bool {
+    domain.owns(std::array::from_fn(|d| {
+        let (low, high) = (domain.boundaries_low[d], domain.boundaries_high[d]);
+        let boxes = if domain.is_periodic(d) {
+            ((com[d] - low) / domain.size[d]).floor()
         } else {
-            com[d]
+            0.0
         };
-        (rank[d] == 0 || x >= domain.sub_domain_low[d])
-            && (rank[d] + 1 == ranks[d] || x < domain.sub_domain_high[d])
-    })
+        // The box ends just below its upper face.
+        (com[d] - boxes * domain.size[d]).clamp(low, high.next_down())
+    }))
 }
 
 /// Setup system: insert clumps from `[[clump.insert]]` config blocks.
@@ -1611,7 +1611,7 @@ fn clump_insert_atoms(
             &region,
             &mut placed,
             &domain,
-            |com| owns_clump(&domain, &comm, com),
+            |com| owns_clump(&domain, com),
             &mut rng,
         );
 

@@ -792,6 +792,33 @@ fn ownership_partition_is_exact_at_multirank_boundaries() {
 }
 
 #[test]
+fn every_position_in_a_tilted_box_has_one_owner() {
+    let part = |k: usize| {
+        let mut domain = Domain::new();
+        domain.triclinic = true;
+        domain.tilt = [0.45, 0.2, -0.3];
+        let (low, high) = ([0.0, 0.3, 0.7][k], [0.3, 0.7, 1.0][k]);
+        (domain.sub_domain_low[1], domain.sub_domain_high[1]) = (low, high);
+        (domain.sub_lamda_low[1], domain.sub_lamda_high[1]) = (low, high);
+        domain
+    };
+    let parts = [0, 1, 2].map(part);
+    let owners = |pos: [f64; 3]| parts.iter().filter(|p| owns_position(p, &pos)).count();
+    let steps = || (0..20).map(|k| f64::from(k) / 20.0);
+    let mut outside_the_cell = 0;
+    for x in steps() {
+        for y in steps() {
+            for z in steps() {
+                assert_eq!(owners([x, y, z]), 1, "{x} {y} {z}");
+                outside_the_cell += usize::from(!parts.iter().any(|p| p.owns([x, y, z])));
+            }
+        }
+    }
+    assert!(outside_the_cell > 1000, "{outside_the_cell}");
+    assert_eq!(owners([0.5, 0.5, 1.0]), 0, "outside the box");
+}
+
+#[test]
 fn bounded_sampling_draws_a_candidate_and_exhaustion_rejects_one() {
     let block = Region::Block {
         min: [-1.0, -2.0, -3.0],

@@ -114,13 +114,20 @@ pub(super) fn discard_ghosts_before_insertion(
 
 // ── Helper: subdomain ownership ─────────────────────────────────────────────
 
-/// Whether `pos` lies inside this rank's subdomain, using a half-open interval
-/// `[sub_domain_low, sub_domain_high)` per axis — consistent with how
-/// `exchange()` defines ownership (an atom is sent low if `pos < low`, sent high
-/// if `pos >= high`). The half-open convention guarantees every position is
-/// claimed by exactly one rank, never two and never none.
+/// Whether this rank stores a particle inserted at `pos`; exactly one does if it is in the box.
+///
+/// A tilted cell does not fill the box, so there the periodic image inside the cell decides. SOIL
+/// moves the particle to it with the next rebuild.
 pub(super) fn owns_position(domain: &Domain, pos: &[f64; 3]) -> bool {
-    (0..3).all(|d| pos[d] >= domain.sub_domain_low[d] && pos[d] < domain.sub_domain_high[d])
+    if !domain.triclinic {
+        return domain.owns(*pos);
+    }
+    let mut lamda = domain.x2lamda(*pos);
+    for d in (0..3).filter(|&d| domain.is_periodic(d)) {
+        // Away from the faces, where rounding could leave the image without an owner.
+        lamda[d] = (lamda[d] - lamda[d].floor()).clamp(1.0e-12, 1.0 - 1.0e-12);
+    }
+    is_in_box(domain, pos) && domain.owns(domain.lamda2x(lamda))
 }
 
 /// Whether `pos` lies inside the whole box, so that one rank owns it.
