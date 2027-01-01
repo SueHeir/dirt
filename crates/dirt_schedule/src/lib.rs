@@ -116,12 +116,6 @@ seam!(
     "Clump position-update seam."
 );
 seam!(
-    ClumpLostAtomCheck,
-    CLUMP_LOST_ATOM_CHECK,
-    "check_lost_clump_atoms",
-    "Clump lost-atom check seam."
-);
-seam!(
     ContactAnalysis,
     CONTACT_ANALYSIS,
     "contact_analysis",

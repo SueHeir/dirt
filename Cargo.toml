@@ -103,6 +103,10 @@ name = "clump_rank_borders"
 path = "examples/clump_dimer_drop/rank_borders.rs"
 
 [[test]]
+name = "clump_split_guard"
+path = "examples/clump_dimer_drop/split_guard.rs"
+
+[[test]]
 name = "clump_shear"
 path = "examples/clump_dimer_drop/shear.rs"
 

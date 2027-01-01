@@ -185,7 +185,7 @@
 // API intent here — do not add empty doc comments just to satisfy the lint.
 #![deny(missing_docs)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::f64::consts::PI;
 
 use grass_app::prelude::*;
@@ -213,8 +213,8 @@ use dirt_atom::{
 use dirt_fixes::FixesRegistry;
 use dirt_schedule::{
     CLUMP_EXCHANGE, CLUMP_FINAL_INTEGRATION, CLUMP_FORCE_AGGREGATION, CLUMP_GHOST_CUTOFF,
-    CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_LOST_ATOM_CHECK, CLUMP_PBC,
-    CLUMP_POSITION_UPDATE, CLUMP_PRE_EXCHANGE_UPDATE, CLUMP_REMAP, CLUMP_RESTORE, CLUMP_SNAP,
+    CLUMP_INITIAL_INTEGRATION, CLUMP_INSERT, CLUMP_PBC, CLUMP_POSITION_UPDATE,
+    CLUMP_PRE_EXCHANGE_UPDATE, CLUMP_REMAP, CLUMP_RESTORE, CLUMP_SNAP,
 };
 
 mod atom;
@@ -528,14 +528,6 @@ impl Plugin for ClumpPlugin {
             ParticleSimScheduleSet::PostFinalIntegration,
         );
 
-        // Lost atom detection (lightweight, every 1000 steps)
-        app.add_update_system(
-            check_lost_clump_atoms
-                .label(CLUMP_LOST_ATOM_CHECK)
-                .after(CLUMP_POSITION_UPDATE),
-            ParticleSimScheduleSet::PostFinalIntegration,
-        );
-
         // The rigid bodies travel through a checkpoint with their sub-spheres.
         dirt_atom::require_checkpoint_loader(app, "ClumpPlugin");
         app.add_setup_system(
@@ -789,12 +781,27 @@ fn remove_bodies_outside_box(
 ///
 /// Undoes the snap-to-COM and sets correct offset positions, velocities, and angular velocities.
 /// Also regenerates the body ID→index map after body exchange.
+///
+/// Stops the run if a clump is not together on this rank: a sphere without its body would get no
+/// forces and would not move with it.
 fn restore_subsphere_positions(
     mut atoms: ResMut<Atom>,
     mut bodies: ResMut<MultisphereBodyStore>,
     particles: ParticlesWith<'_, (Read<ClumpAtom>, Write<DemAtom>)>,
+    comm: Option<Res<CommResource>>,
+    run_state: Option<Res<RunState>>,
 ) {
     bodies.generate_map();
+    let stop = |what: String| -> ! {
+        let rank = comm.as_ref().map_or(0, |comm| comm.rank());
+        let step = run_state.as_ref().map_or(0, |state| state.total_cycle);
+        panic!(
+            "{what} on rank {rank} in step {step}. The body and all spheres of a clump must be on \
+             the same rank. Either single spheres or bodies were removed or moved, or this is a \
+             fault of DIRT."
+        );
+    };
+    let mut spheres_here = vec![0; bodies.bodies.len()];
     particles.with(|(clump, mut dem)| {
         let nlocal = atoms.nlocal() as usize;
         for i in 0..nlocal {
@@ -805,24 +812,38 @@ fn restore_subsphere_positions(
             if bid == 0 {
                 continue;
             }
-            if let Some(body_idx) = bodies.map(bid) {
-                let body = &bodies.bodies[body_idx];
-                let rotated = quat_rotate(body.quaternion, clump.body_offset[i]);
-                atoms.pos[i] = [
-                    (body.com_pos[0] + rotated[0]) as Real,
-                    (body.com_pos[1] + rotated[1]) as Real,
-                    (body.com_pos[2] + rotated[2]) as Real,
-                ];
-                let omega_cross_r = cross(body.omega, rotated);
-                atoms.vel[i] = [
-                    (body.com_vel[0] + omega_cross_r[0]) as Real,
-                    (body.com_vel[1] + omega_cross_r[1]) as Real,
-                    (body.com_vel[2] + omega_cross_r[2]) as Real,
-                ];
-                dem.omega[i] = body.omega;
-            }
+            let Some(body_idx) = bodies.map(bid) else {
+                stop(format!(
+                    "sphere {} of clump {bid} is without its body",
+                    atoms.tag[i]
+                ));
+            };
+            spheres_here[body_idx] += 1;
+            let body = &bodies.bodies[body_idx];
+            let rotated = quat_rotate(body.quaternion, clump.body_offset[i]);
+            atoms.pos[i] = [
+                (body.com_pos[0] + rotated[0]) as Real,
+                (body.com_pos[1] + rotated[1]) as Real,
+                (body.com_pos[2] + rotated[2]) as Real,
+            ];
+            let omega_cross_r = cross(body.omega, rotated);
+            atoms.vel[i] = [
+                (body.com_vel[0] + omega_cross_r[0]) as Real,
+                (body.com_vel[1] + omega_cross_r[1]) as Real,
+                (body.com_vel[2] + omega_cross_r[2]) as Real,
+            ];
+            dem.omega[i] = body.omega;
         }
     });
+    for (body, here) in bodies.bodies.iter().zip(spheres_here) {
+        let all = body.num_spheres();
+        if here != all {
+            stop(format!(
+                "clump {} has only {here} of its {all} spheres",
+                body.id
+            ));
+        }
+    }
 }
 
 /// Initial half-step: integrate all rigid bodies (Euler equations).
@@ -1292,54 +1313,6 @@ pub fn update_clump_positions(
             atoms.pos[u.idx] = [u.pos[0] as Real, u.pos[1] as Real, u.pos[2] as Real];
             atoms.vel[u.idx] = [u.vel[0] as Real, u.vel[1] as Real, u.vel[2] as Real];
             dem.omega[u.idx] = u.omega;
-        }
-    });
-}
-
-/// Diagnostic: check that each body has the expected number of local sub-sphere atoms.
-///
-/// Runs every 1000 steps. Warns on mismatch but does not delete atoms.
-fn check_lost_clump_atoms(
-    atoms: Res<Atom>,
-    bodies: Res<MultisphereBodyStore>,
-    particles: ParticlesWith<'_, Optional<Read<ClumpAtom>>>,
-    comm: Res<CommResource>,
-    run_state: Res<RunState>,
-) {
-    if run_state.total_cycle % 1000 != 0 {
-        return;
-    }
-
-    particles.with(|clump| {
-        let Some(clump) = clump else {
-            return;
-        };
-
-        let nlocal = atoms.nlocal() as usize;
-        let mut counts: HashMap<u32, usize> = HashMap::new();
-
-        for i in 0..nlocal {
-            if i >= clump.body_id.len() {
-                break;
-            }
-            let bid = clump.body_id[i] as u32;
-            if bid > 0 {
-                *counts.entry(bid).or_default() += 1;
-            }
-        }
-
-        for body in &bodies.bodies {
-            let expected = body.sub_sphere_tags.len();
-            let actual = counts.get(&body.id).copied().unwrap_or(0);
-            if actual != expected {
-                eprintln!(
-                    "WARNING: Body {} has {}/{} atoms on rank {}",
-                    body.id,
-                    actual,
-                    expected,
-                    comm.rank()
-                );
-            }
         }
     });
 }

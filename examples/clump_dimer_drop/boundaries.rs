@@ -104,8 +104,6 @@ thermo = {steps}
             "{text}\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(!errors.contains("WARNING: Body"), "lost spheres: {errors}");
         let mut bodies = BTreeMap::new();
         for (_, row) in text.lines().filter_map(|line| line.split_once("BODY ")) {
             let mut row = row.split(' ');

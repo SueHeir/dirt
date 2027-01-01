@@ -79,6 +79,9 @@ Like a sphere, a clump leaves through a non-periodic face when its centre does. 
 and all its sub-spheres are then removed together, at the next rebuild of the neighbor
 list. Sub-spheres may lie outside the box while the centre of mass is inside.
 
+The body and all sub-spheres of a clump are always on the same rank. If code of your own removes
+single sub-spheres or only the body, the run stops with a message that names the clump.
+
 ## Restart
 
 A checkpoint holds the full state of every body, so a resumed run continues the
