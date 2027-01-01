@@ -10,6 +10,9 @@ Run:
 python3 examples/bench_clump_insertion_determinism/sweep.py
 ```
 
+The run has no steps, so the program only sets up: the state is the one right after
+the insertion, and there is no output of step 0.
+
 The gate byte-compares the full CSV fingerprints for same-seed runs and measures
 the maximum numeric divergence for the changed-seed run.
 

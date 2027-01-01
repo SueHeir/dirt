@@ -22,20 +22,20 @@ repository = "https://github.com/SueHeir/dirt"
 # manifests retain only their local feature/default-feature choices.
 [workspace.dependencies]
 # GRASS framework
-grass_app = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
-grass_derive = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
-grass_scheduler = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
+grass_app = { git = "https://github.com/SueHeir/grass.git", rev = "ecd8dac41dda228f98b0930ad24347c30cf6a7d5", version = "0.1.2" }
+grass_derive = { git = "https://github.com/SueHeir/grass.git", rev = "ecd8dac41dda228f98b0930ad24347c30cf6a7d5", version = "0.1.2" }
+grass_scheduler = { git = "https://github.com/SueHeir/grass.git", rev = "ecd8dac41dda228f98b0930ad24347c30cf6a7d5", version = "0.1.2" }
 # SOIL particle substrate
 # Keep every SOIL crate on one audited revision so particle layout, migration,
 # and scheduler contracts cannot drift independently.
-soil_core = { git = "https://github.com/SueHeir/soil.git", rev = "1ce3fcd3ee265a57a56672ea47a0af87e71b800e", version = "0.1.5", default-features = false }
-soil_deform = { git = "https://github.com/SueHeir/soil.git", rev = "1ce3fcd3ee265a57a56672ea47a0af87e71b800e", version = "0.1.5", default-features = false }
-soil_derive = { git = "https://github.com/SueHeir/soil.git", rev = "1ce3fcd3ee265a57a56672ea47a0af87e71b800e", version = "0.1.5" }
-soil_fixes = { git = "https://github.com/SueHeir/soil.git", rev = "1ce3fcd3ee265a57a56672ea47a0af87e71b800e", version = "0.1.5", default-features = false }
-soil_print = { git = "https://github.com/SueHeir/soil.git", rev = "1ce3fcd3ee265a57a56672ea47a0af87e71b800e", version = "0.1.5", default-features = false }
-soil_verlet = { git = "https://github.com/SueHeir/soil.git", rev = "1ce3fcd3ee265a57a56672ea47a0af87e71b800e", version = "0.1.5", default-features = false }
+soil_core = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5", default-features = false }
+soil_deform = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5", default-features = false }
+soil_derive = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5" }
+soil_fixes = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5", default-features = false }
+soil_print = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5", default-features = false }
+soil_verlet = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5", default-features = false }
 # FIELD geometry substrate (zero-dependency pure-Rust STL/BVH/SDF)
-field_geom = { git = "https://github.com/SueHeir/field.git", rev = "5057636b0e6c58485134a28b83b66e5eceba3fc8" }
+field_geom = { git = "https://github.com/SueHeir/field.git", rev = "653f29fb0c1bfefa3fda501754b66df3223cf211" }
 # DIRT workspace members
 dirt_atom = { path = "crates/dirt_atom", version = "0.1.5" }
 dirt_bond = { path = "crates/dirt_bond", version = "0.1.5" }
