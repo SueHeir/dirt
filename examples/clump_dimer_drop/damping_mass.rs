@@ -130,6 +130,8 @@ fn load(model: &str, bodies: &str, wall: &str) -> [f64; 6] {
     let mut app = App::new();
     app.add_resource(Config::from_str(&format!(
         r#"
+wall_model_fallback = true
+
 [domain]
 x_high = 0.04
 y_high = 0.04

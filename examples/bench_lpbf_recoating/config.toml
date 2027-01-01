@@ -4,6 +4,8 @@
 # Full Escano (67 um + 23 um + Fig. 8 boundary friction) and NIST PST
 # (D50 = 38.4 um, 60 mm/s, 40 um & 100 um gaps) campaign is driven by sweep.py.
 
+wall_model_fallback = true
+
 [comm]
 processors_x = 1
 processors_y = 1

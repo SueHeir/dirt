@@ -1,6 +1,6 @@
 //! Wall plugin wiring and configuration validation.
 
-use crate::config::{curved_or_region_wall_surface_energy_warning, WallDef};
+use crate::config::{curved_or_region_wall_surface_energy_warning, wall_model_mismatches, WallDef};
 use crate::contact::wall_contact_force;
 use crate::geometry::{WallCylinder, WallPlane, WallRegion, WallSphere, Walls};
 use crate::mesh::{MeshMotion, MeshSurfaceMode, WallMesh};
@@ -41,7 +41,9 @@ impl Plugin for WallPlugin {
 
     fn default_config(&self) -> Option<&str> {
         Some(
-            r#"# Wall definitions (uncomment to add walls)
+            r#"# Top-level only: accept simplified wall contact models instead of rejecting them
+# wall_model_fallback = false
+# Wall definitions (uncomment to add walls)
 # [[wall]]
 # point_x = 0.0
 # point_y = 0.0
@@ -343,11 +345,11 @@ impl Plugin for WallPlugin {
 /// shared with the legacy `build` entry point so callers using
 /// `App::try_add_plugins` receive one typed, rank-consistent setup failure.
 fn validate_wall_plugin_config(app: &mut App) -> Result<(), AppError> {
-    let defs = {
+    let (defs, allow_fallback) = {
         let config = app
             .get_resource_ref::<Config>()
             .ok_or_else(|| AppError::message("WallPlugin requires Config"))?;
-        match config.table.get("wall") {
+        let defs = match config.table.get("wall") {
             Some(toml::Value::Array(entries)) => entries
                 .iter()
                 .enumerate()
@@ -370,18 +372,36 @@ fn validate_wall_plugin_config(app: &mut App) -> Result<(), AppError> {
                 ))
             }
             None => Vec::new(),
-        }
+        };
+        let allow_fallback = match config.table.get("wall_model_fallback") {
+            None => false,
+            Some(value) => value.as_bool().ok_or_else(|| {
+                AppError::message("wall_model_fallback must be a top-level boolean")
+            })?,
+        };
+        (defs, allow_fallback)
     };
     let materials = app
         .get_resource_ref::<MaterialTable>()
         .ok_or_else(|| AppError::message("WallPlugin requires DemAtomPlugin"))?;
 
     for wall in defs {
-        if materials.find_material(&wall.material).is_none() {
+        let Some(index) = materials.find_material(&wall.material) else {
             return Err(AppError::message(format!(
                 "wall material '{}' not found in [[dem.materials]]. Available: {:?}",
                 wall.material, materials.names
             )));
+        };
+        if !allow_fallback {
+            let mismatches = wall_model_mismatches(&materials, index as usize);
+            if !mismatches.is_empty() {
+                return Err(AppError::message(format!(
+                    "unsupported contact models for wall material '{}': {}. \
+                     Set wall_model_fallback = true at the top level to accept these approximations.",
+                    wall.material,
+                    mismatches.join("; ")
+                )));
+            }
         }
         match wall.wall_type.as_str() {
             "plane" => {
@@ -583,4 +603,80 @@ fn build_wall_mesh_from_def(wall: &WallDef, mat_idx: usize) -> Result<WallMesh, 
         mesh = mesh.with_temperature(temp);
     }
     Ok(mesh)
+}
+
+#[cfg(test)]
+mod wall_model_tests {
+    use super::*;
+    use dirt_test_utils::{make_material_table, ParticleFixture, ParticleSpec};
+
+    const WALL: &str = "[[wall]]\nmaterial = 'glass'\nnormal_z = 1.0";
+
+    fn setup(materials: MaterialTable, input: &str) -> Result<(), AppError> {
+        let mut app = ParticleFixture::single(ParticleSpec::new(1, [0.0; 3], 0.001))
+            .build()
+            .into_app();
+        app.add_resource(Config {
+            table: toml::from_str(input).unwrap(),
+        });
+        app.add_resource(materials);
+        WallPlugin.try_build(&mut app)
+    }
+
+    fn check_fallback(model: &str, configure: impl Fn(&mut MaterialTable)) {
+        let materials = || {
+            let mut table = make_material_table();
+            configure(&mut table);
+            table
+        };
+        setup(materials(), &format!("wall_model_fallback = true\n{WALL}")).unwrap();
+        for key in ["", "wall_model_fallback = false"] {
+            let error = setup(materials(), &format!("{key}\n{WALL}"))
+                .expect_err("unsupported wall model accepted")
+                .to_string();
+            assert!(error.contains(model), "{error}");
+            assert!(error.contains("wall_model_fallback = true"), "{error}");
+        }
+    }
+
+    #[test]
+    fn mdr_requires_opt_in() {
+        check_fallback("mdr", |m| m.contact_model = "mdr".into());
+    }
+
+    #[test]
+    fn type_c_requires_opt_in() {
+        check_fallback("type_c", |m| m.rolling_model = "type_c".into());
+    }
+
+    #[test]
+    fn jkr_full_requires_opt_in() {
+        check_fallback("jkr_full", |m| m.adhesion_model = "jkr_full".into());
+    }
+
+    #[test]
+    fn hooke_tangential_requires_opt_in() {
+        check_fallback("hooke", |m| {
+            m.contact_model = "hooke".into();
+            m.kt[0] = 1.0e4;
+            m.build_pair_tables();
+        });
+    }
+
+    #[test]
+    fn frictionless_hooke_wall_is_supported() {
+        let mut m = make_material_table();
+        m.contact_model = "hooke".into();
+        m.friction[0] = 0.0;
+        m.kt[0] = 1.0e4;
+        m.build_pair_tables();
+        setup(m, WALL).unwrap();
+    }
+
+    #[test]
+    fn no_walls_need_no_opt_in() {
+        let mut m = make_material_table();
+        m.contact_model = "mdr".into();
+        setup(m, "").unwrap();
+    }
 }

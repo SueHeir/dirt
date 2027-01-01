@@ -115,6 +115,7 @@ impl Case {
         };
         format!(
             r#"
+wall_model_fallback = true
 [comm]
 processors_x = {ranks}
 processors_y = 1

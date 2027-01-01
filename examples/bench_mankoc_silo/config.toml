@@ -3,6 +3,8 @@
 #
 # Full sweep across R = 1.5..100 is driven by sweep.py.
 
+wall_model_fallback = true
+
 [comm]
 processors_x = 1
 processors_y = 1

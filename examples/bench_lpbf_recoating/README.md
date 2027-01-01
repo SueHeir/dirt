@@ -56,7 +56,8 @@ powder, run 1:1 in particle size, density, blade speed and gap:
 resistance (`rolling_model = "type_c"`, μ_r = 0.05, η_r = 0.30). With DIRT's
 pull-off law F_c = 1.5 π w R* and geometric-mean mixing, γ = 1e-4 J/m² gives a
 gravitational Bond number F_c/mg ≈ 0.64 at 67 µm and ≈ 5.4 at 23 µm. Walls have
-γ = 0, so there is no wall adhesion. **Only the two wall friction coefficients
+γ = 0, so there is no wall adhesion. They have no Type-C rolling either: against a
+wall the rolling torque is constant (`wall_model_fallback = true`). **Only the two wall friction coefficients
 come from Escano (Fig. 8).** E, e, μ_pp, μ_r and γ are not from either source
 and were not calibrated against the targets. Each heap case was run once with
 these values.

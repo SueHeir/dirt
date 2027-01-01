@@ -250,6 +250,8 @@ def generate_fig8_case(case_name: str, wall_mat: str, wall_mu_param: float) -> N
     rel_out = cdir.relative_to(REPO_ROOT)
 
     toml_text = f"""# {case_name} — Escano et al. (2018) Fig. 8 boundary friction verification
+wall_model_fallback = true
+
 [comm]
 processors_x = 1
 processors_y = 1
@@ -385,6 +387,8 @@ def generate_escano_67um(
     rel_out = cdir.relative_to(REPO_ROOT)
 
     toml_text = f"""# {case_name} — 1:1 Escano et al. (2018) 67 um 316L (1.0 mm graphite channel, 11.5 mm/s)
+wall_model_fallback = true
+
 [comm]
 processors_x = 1
 processors_y = 1
@@ -577,6 +581,8 @@ def generate_escano_23um() -> None:
     # Same physical material parameters as escano_67um (E=1e7 Pa, gamma=1e-4 J/m^2,
     # mu_pp=0.50, mu_Al=0.25) — the 8.5x higher Bond number at 23 um is emergent!
     toml_text = f"""# escano_23um — Escano et al. (2018) 23 um 316L (periodic y-slice 0.22 mm, 11.5 mm/s)
+wall_model_fallback = true
+
 [comm]
 processors_x = 1
 processors_y = 1
@@ -787,6 +793,8 @@ def generate_nist_pst_case(case_name: str, gap_um: float, use_rough_bed: bool) -
     z_gap = z_sub + gap_m
 
     toml_text = f"""# {case_name} — NIST PST (NIST.AMS.100-56): D50=38.4 um, v_blade=60 mm/s, gap={gap_um:.0f} um
+wall_model_fallback = true
+
 [comm]
 processors_x = 1
 processors_y = 1

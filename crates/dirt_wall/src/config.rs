@@ -14,6 +14,24 @@ fn default_wall_type() -> String {
     "plane".to_string()
 }
 
+/// Describe particle models that would use different force laws at this wall.
+pub(crate) fn wall_model_mismatches(materials: &MaterialTable, wall: usize) -> Vec<&'static str> {
+    let mut mismatches = Vec::new();
+    if materials.contact_model == "mdr" {
+        mismatches.push("mdr would use Hertz without yield");
+    }
+    if materials.rolling_model == "type_c" {
+        mismatches.push("type_c rolling would use constant torque");
+    }
+    if materials.adhesion_model == "jkr_full" {
+        mismatches.push("jkr_full would use simplified pull-off on planes only");
+    }
+    if materials.contact_model == "hooke" && materials.friction_ij[wall].iter().any(|&mu| mu > 0.0) {
+        mismatches.push("hooke tangential contact would use Mindlin stiffness");
+    }
+    mismatches
+}
+
 pub(crate) fn curved_or_region_wall_surface_energy_warning(
     wall: &WallDef,
     material_table: &MaterialTable,

@@ -209,6 +209,8 @@ def write_case_config(case_dir: Path, particles_csv: Path, geom: dict, n_fixed: 
     rel_out = os.path.relpath(case_dir, ROOT)
 
     toml_text = f"""# Auto-generated Mankoc (2007) flat-bottom silo case: R = D0/dp = {geom['r_ratio']}
+wall_model_fallback = true
+
 [comm]
 processors_x = 1
 processors_y = 1

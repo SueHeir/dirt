@@ -33,6 +33,7 @@ with `α = 3/2` in 2D and `α = 5/2` in 3D. In dimensionless form
 - **Contact model**: Hertz-Mindlin (`E = 5e7 Pa`, `ν = 0.3`, `e = 0.5`, `μ = 0.5`)
   with Ai et al. (2011) **Type-C rolling resistance** (`rolling_model = "type_c"`,
   `μ_r = 0.02`, `η_r = 0.3`).
+  Against walls the rolling torque is constant (`wall_model_fallback = true`).
 - **Recirculation & jamming**: Grains exiting `R <= 25` are recirculated to the top
   free surface to keep Janssen bed height constant (Mankoc Section II.C). For small
   orifices (`R < 5`), stalls/jams are detected and unjammed via a localized upward
