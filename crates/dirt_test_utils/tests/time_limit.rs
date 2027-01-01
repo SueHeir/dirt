@@ -44,22 +44,24 @@ fn run(file: &PathBuf, limit: u64) -> (Result<(i32, String), String>, usize) {
 }
 
 #[test]
-fn an_mpirun_that_hangs_without_ranks_is_started_once_more() {
-    let text = "[ $(wc -l < starts) = 1 ] && exec sleep 50\necho second; exit 3";
-    let (result, starts) = run(&script("once", "mpirun", text), 60);
-    assert_eq!((result, starts), (Ok((3, "second\n".to_string())), 2));
+fn an_mpirun_that_hangs_without_ranks_is_started_again() {
+    for hangs in [1, 2] {
+        let text = format!("[ $(wc -l < starts) -le {hangs} ] && exec sleep 50\necho last; exit 3");
+        let (result, starts) = run(&script("again", "mpirun", &text), 60);
+        assert_eq!((result, starts), (Ok((3, "last\n".to_string())), hangs + 1));
+    }
 }
 
 #[test]
-fn an_mpirun_that_hangs_twice_fails_and_is_named() {
-    let (result, starts) = run(&script("twice", "mpirun", "echo text; exec sleep 50"), 60);
+fn an_mpirun_that_hangs_three_times_fails_and_is_named() {
+    let (result, starts) = run(&script("three", "mpirun", "echo text; exec sleep 50"), 60);
     let message = result.unwrap_err();
     assert!(
-        message.contains("is mpirun, which hangs twice"),
+        message.contains("is mpirun, which hung 3 times"),
         "{message}"
     );
     assert!(message.contains("text"), "{message}");
-    assert_eq!(starts, 2);
+    assert_eq!(starts, 3);
 }
 
 #[test]
@@ -87,10 +89,15 @@ fn another_program_that_hangs_is_not_started_again() {
 }
 
 #[test]
-fn a_failure_of_the_first_start_is_not_hidden_by_the_second() {
-    for sign in ["thread 'child' panicked at", "rank 1 exited on signal 11"] {
-        let text =
-            format!("[ $(wc -l < starts) = 1 ] && echo \"{sign}\" >&2 && exec sleep 50\nexit 0");
+fn a_failure_of_an_earlier_start_is_not_hidden_by_the_last() {
+    for (start, sign) in [
+        (1, "thread 'child' panicked at"),
+        (2, "rank 1 exited on signal 11"),
+    ] {
+        let text = format!(
+            "[ $(wc -l < starts) = {start} ] && echo \"{sign}\" >&2\n\
+             [ $(wc -l < starts) -le 2 ] && exec sleep 50\nexit 0"
+        );
         let (result, starts) = run(&script("hidden", "mpirun", &text), 60);
         let message = result.unwrap_err();
         assert!(
@@ -98,18 +105,18 @@ fn a_failure_of_the_first_start_is_not_hidden_by_the_second() {
             "{message}"
         );
         assert!(message.contains(sign), "{message}");
-        assert_eq!(starts, 2);
+        assert_eq!(starts, 3);
     }
 }
 
 #[test]
-fn the_second_start_finds_the_files_of_the_first() {
+fn each_start_finds_the_files_of_the_first() {
     let text = "cat work/old work/new\necho changed > work/old; echo made > work/new\n\
-                [ $(wc -l < starts) = 1 ] && exec sleep 50\nexit 0";
+                [ $(wc -l < starts) -le 2 ] && exec sleep 50\nexit 0";
     let file = script("files", "mpirun", text);
     std::fs::write(file.with_file_name("work").join("old"), "before\n").unwrap();
     let (result, starts) = run(&file, 60);
-    assert_eq!((result, starts), (Ok((0, "before\n".to_string())), 2));
+    assert_eq!((result, starts), (Ok((0, "before\n".to_string())), 3));
 }
 
 #[test]

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 const LIMIT: Duration = Duration::from_secs(300);
 /// Time without a running rank after which `mpirun` itself hangs.
 const QUIET: Duration = Duration::from_secs(60);
+/// How often a hanging `mpirun` is started in all.
+const STARTS: usize = 3;
 
 /// Creates a folder that no other test uses.
 ///
@@ -29,9 +31,9 @@ pub fn new_dir(name: &str) -> PathBuf {
 
 /// Like [`Command::output`], but fails the test if the process does not end within five minutes.
 ///
-/// `mpirun` sometimes hangs after all of its ranks have ended. It is then started once more, with
-/// the files in `dir`, where the process writes, as they were before. A rank that still runs at
-/// the limit is a failure at once.
+/// `mpirun` sometimes hangs after all of its ranks have ended. It is then started again, up to
+/// three times in all, with the files in `dir`, where the process writes, as they were before.
+/// A rank that still runs at the limit is a failure at once.
 pub fn output(command: &mut Command, dir: &Path) -> Output {
     output_within(command, dir, LIMIT, QUIET)
 }
@@ -68,19 +70,26 @@ pub fn output_within(
         copy_files(dir, &before);
         before
     });
-    let (mut end, mut id, mut output) = attempt(command, limit, quiet);
-    if let (End::Mpirun, Some(before)) = (&end, &before) {
+    let mut hung = Vec::new();
+    let (end, id, output) = loop {
+        let (end, id, output) = attempt(command, limit, quiet);
+        let (End::Mpirun, Some(before)) = (&end, &before) else {
+            break (end, id, output);
+        };
+        if hung.len() + 1 == STARTS {
+            break (end, id, output);
+        }
         // Not `eprintln!`, whose text `cargo test` hides if the test passes.
         let text =
             format!("RETRY: mpirun (process {id}) hangs although all of its ranks have ended\n");
         let _ = std::io::stderr().write_all(text.as_bytes());
         std::fs::remove_dir_all(dir).unwrap();
         copy_files(before, dir);
-        let first = (id, output.map(text_of));
-        (end, id, output) = attempt(command, limit, quiet);
-        // A failure that does not come back must not be lost with the first start.
-        let passed = matches!(end, End::Exit(status) if status.success());
-        let (id, [stdout, stderr]) = first;
+        hung.push((id, output.map(text_of)));
+    };
+    // A failure that does not come back must not be lost with an earlier start.
+    let passed = matches!(end, End::Exit(status) if status.success());
+    for (id, [stdout, stderr]) in hung {
         assert!(
             !passed
                 || !FAILURES
@@ -100,9 +109,9 @@ pub fn output_within(
                 stderr: output[1].clone(),
             }
         }
-        End::Mpirun => {
-            "is mpirun, which hangs twice in a row although all of its ranks have ended".to_string()
-        }
+        End::Mpirun => format!(
+            "is mpirun, which hung {STARTS} times in a row although all of its ranks had ended"
+        ),
         End::Limit => format!("did not end within {limit:?}"),
     };
     let [stdout, stderr] = output.map(text_of);
