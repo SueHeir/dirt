@@ -377,6 +377,31 @@ fn clumps_follow_a_changing_box_from_the_first_step() {
     }
 }
 
+/// With `remap = false`, only the faces move, so nothing at rest and away from them may move.
+#[test]
+fn clumps_stay_when_only_the_faces_move() {
+    let case = Case::new("faces_only", 0.0);
+    let start = case.run("", &[stage("rest", 1, "")]);
+    let deform = "deform = { y = { style = \"erate\", rate = -2.0 }, remap = false }\n";
+    let squeeze = |steps: usize| [stage("squeeze", steps, deform)];
+    let whole = case.run("", &squeeze(30));
+    case.run("[restart]\ninterval = 9", &squeeze(30));
+    keep_checkpoint(&case, 9);
+    let resumed = case.run("[restart]\nread = true", &squeeze(20));
+    for (run, end) in [("whole", whole), ("resumed", resumed)] {
+        for (kind, start) in start.iter().enumerate() {
+            let inner = start
+                .iter()
+                .filter(|(_, p)| (p.pos[1] - CENTER).abs() < 0.9);
+            assert!(inner.clone().count() > 30);
+            for (id, p) in inner {
+                let moved = end[kind][id].pos[1] - p.pos[1];
+                assert!(moved.abs() < TOLERANCE, "{run}, {kind} {id}: {moved}");
+            }
+        }
+    }
+}
+
 /// Removes all checkpoints except that of `step`, as if the run had been killed after it.
 fn keep_checkpoint(case: &Case, step: usize) {
     for file in std::fs::read_dir(case.dir.join("restart"))

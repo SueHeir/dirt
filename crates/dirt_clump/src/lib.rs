@@ -859,7 +859,7 @@ pub struct ClumpBoxState {
 ///
 /// Size-preserving deformation (Lees–Edwards xy shear tilts the box but keeps each
 /// edge length) yields `scale = 1` on every axis → exact no-op, so shear and
-/// undeformed runs are untouched (no numerical drift).
+/// undeformed runs are untouched (no numerical drift). With `remap = false` only the faces move.
 fn remap_bodies_on_box_resize(
     mut bodies: ResMut<MultisphereBodyStore>,
     domain: Res<Domain>,
@@ -874,7 +874,7 @@ fn remap_bodies_on_box_resize(
         state.initialized = true;
         // The first step has already changed the box. Every style moves the faces by the same
         // amount in each step of a stage, also if a resumed run is in the middle of one.
-        if let Some(deform) = deform.filter(|deform| deform.step > 0) {
+        if let Some(deform) = deform.as_ref().filter(|deform| deform.step > 0) {
             let undone = 1.0 / deform.step as f64;
             for (d, axis) in deform.axes.iter().enumerate() {
                 if let Some(axis) = axis {
@@ -886,7 +886,8 @@ fn remap_bodies_on_box_resize(
             }
         }
     }
-    for d in 0..3 {
+    let remap = deform.is_none_or(|deform| deform.remap);
+    for d in (0..3).filter(|_| remap) {
         let old_size = state.prev_size[d];
         if old_size <= 0.0 || (new_size[d] - old_size).abs() <= 1e-15 * old_size {
             continue; // axis unchanged (shear / no deform)
