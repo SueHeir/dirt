@@ -305,6 +305,7 @@ path = "examples/hopper_quiescence/main.rs"
 [[example]]
 name = "bench_column_collapse"
 path = "examples/bench_column_collapse/main.rs"
+test = true
 
 [[example]]
 name = "bench_hopper_beverloo"

@@ -22,8 +22,11 @@
 
 use dirt_core::dirt_atom::DemAtom;
 use dirt_core::prelude::*;
+use std::fmt::Write;
 use std::fs;
-use std::io::Write as IoWrite;
+
+#[cfg(test)]
+mod ranks;
 
 /// Name of the removable vertical gate wall (matches `name = "gate"` in config).
 const GATE_NAME: &str = "gate";
@@ -34,7 +37,10 @@ struct CollapseTracker {
 }
 
 fn main() {
-    let mut app = App::new();
+    run(App::new());
+}
+
+fn run(mut app: App) {
     app.add_plugins(CorePlugins)
         .add_plugins(GranularDefaultPlugins)
         .add_plugins(GravityPlugin)
@@ -48,10 +54,12 @@ fn main() {
         ParticleSimScheduleSet::PostFinalIntegration,
     );
 
-    app.start();
+    app.add_update_system(
+        dump_deposit.before(soil_core::UPDATE_CYCLE),
+        ParticleSimScheduleSet::PostFinalIntegration,
+    );
 
-    // Dump the final deposit once the run has finished and the bed is at rest.
-    dump_deposit(&app);
+    app.start();
 }
 
 /// Deactivate the vertical gate wall on the first "collapse" step, releasing the
@@ -75,51 +83,71 @@ fn open_gate(
     }
 }
 
-/// Write the deposit profile (per-particle x, y, z, radius) so `sweep.py` can
-/// extract the final runout L_f. Called after `start()`, so positions are the
-/// settled rest state.
-fn dump_deposit(app: &App) {
-    let atoms = match app.get_resource_ref::<Atom>() {
-        Some(a) => a,
-        None => return,
-    };
-    let registry = app
-        .get_resource_ref::<AtomDataRegistry>()
-        .expect("AtomDataRegistry must exist");
+/// Write the deposit profile (x, y, z, radius of each particle, by tag) in the last step, so
+/// `sweep.py` can extract the final runout L_f. Rank 0 writes the particles of all ranks.
+fn dump_deposit(
+    atoms: Res<Atom>,
+    registry: Res<AtomDataRegistry>,
+    run_config: Res<RunConfig>,
+    run_state: Res<RunState>,
+    manager: Res<SchedulerManager>,
+    comm: Res<CommResource>,
+    input: Res<Input>,
+) {
+    let stage = manager.index;
+    if stage + 1 != run_config.num_stages()
+        || run_state.cycle_count[stage] + 1 != run_state.cycle_remaining[stage]
+    {
+        return;
+    }
     let dem = registry.expect::<DemAtom>("dump_deposit");
-    let nlocal = atoms.nlocal() as usize;
+    let mut values = Vec::new();
+    for i in 0..atoms.nlocal() as usize {
+        let [x, y, z] = atoms.pos[i];
+        let speed = atoms.vel[i]
+            .iter()
+            .map(|&v| (v as f64) * (v as f64))
+            .sum::<f64>()
+            .sqrt();
+        values.extend([
+            atoms.tag[i] as f64,
+            x as f64,
+            y as f64,
+            z as f64,
+            dem.radius[i],
+            speed,
+        ]);
+    }
+    if comm.rank() != 0 {
+        comm.send_f64(0, &values);
+        return;
+    }
+    for rank in 1..comm.size() {
+        values.extend(comm.recv_f64(rank));
+    }
+    let mut grains: Vec<&[f64]> = values.chunks_exact(6).collect();
+    grains.sort_by(|a, b| a[0].total_cmp(&b[0]));
 
-    let out_dir = app
-        .get_resource_ref::<Input>()
-        .and_then(|i| i.output_dir.clone())
+    let out_dir = input
+        .output_dir
+        .clone()
         .unwrap_or_else(|| "examples/bench_column_collapse".to_string());
     let data_dir = format!("{}/data", out_dir);
     fs::create_dir_all(&data_dir).ok();
     let results_file = format!("{}/column_collapse_results.csv", data_dir);
 
-    let mut f = fs::File::create(&results_file)
-        .unwrap_or_else(|e| panic!("Cannot create {}: {}", results_file, e));
-    writeln!(f, "x,y,z,radius").unwrap();
-    let mut vmax = 0.0f64;
-    for i in 0..nlocal {
-        writeln!(
-            f,
-            "{:.10e},{:.10e},{:.10e},{:.10e}",
-            atoms.pos[i][0], atoms.pos[i][1], atoms.pos[i][2], dem.radius[i]
-        )
-        .unwrap();
-        let v = atoms.vel[i];
-        let s = ((v[0] as f64) * (v[0] as f64)
-            + (v[1] as f64) * (v[1] as f64)
-            + (v[2] as f64) * (v[2] as f64))
-            .sqrt();
-        if s > vmax {
-            vmax = s;
-        }
+    let mut rows = "x,y,z,radius\n".to_string();
+    for grain in &grains {
+        let [x, y, z, radius] = [grain[1], grain[2], grain[3], grain[4]];
+        writeln!(rows, "{x:.10e},{y:.10e},{z:.10e},{radius:.10e}").unwrap();
     }
+    fs::write(&results_file, rows).unwrap_or_else(|e| panic!("Cannot write {results_file}: {e}"));
 
+    let vmax = grains.iter().fold(0.0, |max: f64, grain| max.max(grain[5]));
     println!(
         "FINAL: {} particles dumped -> {} (max |v| = {:.3e} m/s)",
-        nlocal, results_file, vmax
+        grains.len(),
+        results_file,
+        vmax
     );
 }

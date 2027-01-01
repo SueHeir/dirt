@@ -141,7 +141,8 @@ cargo run --release --example bench_column_collapse --no-default-features -- exa
 ```
 
 The binary is a thin recorder: it removes the gate on the first `collapse` step
-and, after the run, dumps every particle's `(x, y, z, radius)` at rest to
+and, in the last step, writes every particle's `(x, y, z, radius)` at rest, in the
+order of the tags and from all ranks, to
 `<output_dir>/data/column_collapse_results.csv`. All runout extraction, regime
 fitting, and plotting live in `sweep.py`.
 
