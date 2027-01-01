@@ -964,8 +964,7 @@ mod tests {
             nz: 0.0,
         }];
 
-        let dir = std::env::temp_dir().join("dem_contact_test");
-        let _ = fs::remove_dir_all(&dir);
+        let dir = dirt_test_utils::time_limit::new_dir("dem_contact_test");
         let result = dump_contact_csv(&records, dir.to_str().unwrap(), "contact", 1000, 0);
         assert!(result.is_ok(), "CSV dump should succeed");
 

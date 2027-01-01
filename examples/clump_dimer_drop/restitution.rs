@@ -6,6 +6,7 @@
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -187,10 +188,11 @@ thermo = {steps}
         if self.overlap_force {
             command.env("DIRT_OVERLAP_FORCE", "1");
         }
-        if let Some(output) = output {
-            command.env(OUTPUT, output);
-        }
-        let output = command.output().expect("start the child simulation");
+        let output = if let Some(dir) = output {
+            time_limit::output(command.env(OUTPUT, dir), dir)
+        } else {
+            time_limit::output_without_files(&mut command)
+        };
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success(),
@@ -353,9 +355,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("dirt_clump_{name}_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
+        Scratch(time_limit::new_dir(&format!("dirt_clump_{name}")))
     }
 }
 

@@ -34,3 +34,6 @@ soil_fixes = { workspace = true, default-features = false }
 dirt_fixes.workspace = true
 dirt_measure_plane.workspace = true
 dirt_contact_analysis.workspace = true
+
+[dev-dependencies]
+dirt_test_utils.workspace = true

@@ -3,12 +3,10 @@
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Output};
-
-#[path = "time_limit.rs"]
-mod time_limit;
 
 const CASE: &str = "INSERTION_CONFIG";
 const BOX: f64 = 0.04;

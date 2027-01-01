@@ -7,9 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-#[allow(dead_code)] // The other tests use `output`.
-#[path = "time_limit.rs"]
-mod time_limit;
+use dirt_test_utils::time_limit;
 
 /// A script `name` in its own folder, which counts its starts in the file `starts` and writes to
 /// the folder `work`.

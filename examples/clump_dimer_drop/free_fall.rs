@@ -1,6 +1,7 @@
 //! Uniform gravity must move a clump at `g` without turning it, on any rank layout.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -165,7 +166,7 @@ thermo = {STEPS}
         if self.clump_first {
             command.env(CLUMP_FIRST, "1");
         }
-        let output = command.output().expect("start the child simulation");
+        let output = time_limit::output_without_files(&mut command);
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success(),

@@ -5,6 +5,7 @@
 use std::{fs, path::PathBuf};
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use soil_core::{
     BondStore, CommunicationPlugin, DomainPlugin, GroupPlugin, NeighborPlugin, RunPlugin,
 };
@@ -14,8 +15,7 @@ struct Case(PathBuf);
 
 impl Case {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("dirt_bond_{name}_{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = time_limit::new_dir(&format!("dirt_bond_{name}"));
         fs::write(
             dir.join("beads.csv"),
             "0.005,0.005,0.005\n0.007,0.005,0.005\n",

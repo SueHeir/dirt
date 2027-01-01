@@ -1,6 +1,7 @@
 #![cfg(feature = "mpi_backend")]
 
 use dirt_core::{dirt_bond::BondMetrics, prelude::*};
+use dirt_test_utils::time_limit;
 use soil_core::{finalize_mpi, CommunicationPlugin};
 use std::process::Command;
 
@@ -25,19 +26,13 @@ fn report_counts() {
 }
 
 fn run(size: usize) -> Vec<String> {
-    let output = Command::new("mpirun")
-        .args([
-            "--timeout",
-            "60",
-            "--oversubscribe",
-            "-np",
-            &size.to_string(),
-        ])
+    let mut command = Command::new("mpirun");
+    command
+        .args(["--oversubscribe", "-np", &size.to_string()])
         .arg(std::env::current_exe().unwrap())
         .arg("--nocapture")
-        .env(CHILD, "1")
-        .output()
-        .expect("launch mpirun");
+        .env(CHILD, "1");
+    let output = time_limit::output_without_files(&mut command);
     let stdout = String::from_utf8(output.stdout).unwrap();
     print!("{stdout}");
     assert!(

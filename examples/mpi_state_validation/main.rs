@@ -22,6 +22,7 @@ use dirt_core::soil_core::{
     finalize_mpi, BondStore, CommunicationPlugin, DomainPlugin, GroupPlugin, GroupRegistry,
     NeighborPlugin, RunPlugin,
 };
+use dirt_test_utils::time_limit::new_dir;
 
 /// Steps up to and including the one that writes the checkpoint.
 const BEFORE: usize = 2001;
@@ -564,13 +565,16 @@ fn world() -> (i32, i32, PathBuf) {
     let cell = app.resource_cell(TypeId::of::<CommResource>()).unwrap();
     let comm = cell.borrow();
     let comm = comm.downcast_ref::<CommResource>().unwrap();
-    let own_id = if comm.rank() == 0 {
-        f64::from(std::process::id())
+    // Rank 0 creates the folder, so that no other run can use it, and tells the others its name.
+    let name = if comm.rank() == 0 {
+        new_dir("dirt_mpi_state").to_string_lossy().into_owned()
     } else {
-        0.0
+        String::new()
     };
-    let id = comm.all_reduce_sum_f64(own_id);
-    let dir = std::env::temp_dir().join(format!("dirt_mpi_state_{id}"));
+    let length = comm.all_reduce_sum_f64(name.len() as f64) as usize;
+    let byte = |i: usize| f64::from(name.as_bytes().get(i).copied().unwrap_or(0));
+    let bytes = (0..length).map(|i| comm.all_reduce_sum_f64(byte(i)) as u8);
+    let dir = PathBuf::from(String::from_utf8(bytes.collect()).expect("the name of rank 0"));
     (comm.rank(), comm.size(), dir)
 }
 

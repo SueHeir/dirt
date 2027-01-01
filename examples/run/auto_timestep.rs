@@ -3,9 +3,9 @@
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CASE: &str = "AUTO_TIMESTEP_CONFIG";
 const OUTPUT: &str = "AUTO_TIMESTEP_OUTPUT";
@@ -91,19 +91,14 @@ fn execute_in_order(
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let run = RUNS.fetch_add(1, Ordering::Relaxed);
-    let name = format!("auto_timestep_{}_{run}", std::process::id());
-    let dir = restart.map_or_else(|| std::env::temp_dir().join(name), PathBuf::from);
-    std::fs::create_dir_all(&dir).unwrap();
-    let output = command
+    let dir = restart.map_or_else(|| time_limit::new_dir("auto_timestep"), PathBuf::from);
+    let command = command
         .args(["--exact", "child", "--ignored", "--nocapture"])
         .env(CASE, config)
         .env(OUTPUT, &dir)
         .env("AUTO_TIMESTEP_TIME", time.to_string())
-        .envs(bonds_early.then_some((BONDS_EARLY, "1")))
-        .output()
-        .expect("start the child simulation");
+        .envs(bonds_early.then_some((BONDS_EARLY, "1")));
+    let output = time_limit::output(command, &dir);
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
@@ -342,7 +337,7 @@ fn a_run_without_known_particles_says_so() {
 
 #[test]
 fn a_resumed_run_does_not_take_longer_steps_than_its_checkpoint() {
-    let dir = std::env::temp_dir().join(format!("auto_timestep_{}", std::process::id()));
+    let dir = time_limit::new_dir("auto_timestep");
     let sphere = sphere(0.05, 0.1, 0.4, 0.0);
     let written = format!("{sphere}\n[restart]\ninterval = 1\n");
     let (hooke, stiff) = ("contact_model = \"hooke\"", "restitution = 0.5\nkn = 1.0e8");

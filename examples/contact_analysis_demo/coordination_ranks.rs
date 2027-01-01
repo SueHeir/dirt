@@ -5,6 +5,7 @@
 use dirt_core::dirt_atom::DemAtom;
 use dirt_core::dirt_contact_analysis::ContactAnalysis;
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::fmt::Write;
 use std::process::Command;
 
@@ -72,12 +73,7 @@ fn run(
 ) -> Measured {
     let [x, y, z] = layout;
     let ranks = x * y * z;
-    let name = format!(
-        "coordination_{}_{x}{y}{z}_{periodic}_{newton}_{steps}",
-        std::process::id()
-    );
-    let dir = std::env::temp_dir().join(name);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = time_limit::new_dir("coordination");
     let mut spheres = "x,y,z,radius\n".to_string();
     for ([x, y, z], radius) in packing {
         writeln!(spheres, "{x},{y},{z},{radius}").unwrap();
@@ -148,12 +144,11 @@ thermo = {interval}
         command.args(["--oversubscribe", "-n", &ranks.to_string()]);
         command.arg(&exe);
     }
-    let output = command
+    let command = command
         .args(["--exact", "child", "--ignored", "--nocapture"])
         .env(CASE, config)
-        .env(OUTPUT, &dir)
-        .output()
-        .expect("start the child simulation");
+        .env(OUTPUT, &dir);
+    let output = time_limit::output(command, &dir);
     assert!(
         output.status.success(),
         "{}\n{}",

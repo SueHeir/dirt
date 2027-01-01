@@ -3,6 +3,7 @@
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::process::Command;
 
 const CASE: &str = "COORDINATION_CONFIG";
@@ -67,11 +68,10 @@ thermo = 1
             .args(["--oversubscribe", "-n", &ranks.to_string()])
             .arg(&exe);
     }
-    let output = command
+    let command = command
         .args(["--exact", "child", "--ignored", "--nocapture"])
-        .env(CASE, config)
-        .output()
-        .expect("start the child simulation");
+        .env(CASE, config);
+    let output = time_limit::output_without_files(command);
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),

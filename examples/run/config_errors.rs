@@ -1,6 +1,6 @@
+use dirt_test_utils::time_limit;
 use std::fs;
 use std::process::{Command, Output};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 fn run_config_case_with_extra_and_steps(
     name: &str,
@@ -8,12 +8,7 @@ fn run_config_case_with_extra_and_steps(
     extra_config: &str,
     steps: usize,
 ) -> (Output, std::path::PathBuf) {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock must be after Unix epoch")
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("dirt-{name}-{}-{stamp}", std::process::id()));
-    fs::create_dir_all(&dir).expect("create temporary config directory");
+    let dir = time_limit::new_dir(&format!("dirt-{name}"));
     let config = dir.join("config.toml");
 
     fs::write(

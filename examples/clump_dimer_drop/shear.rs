@@ -4,6 +4,7 @@
 
 use dirt_core::dirt_atom::DemAtom;
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -49,8 +50,7 @@ fn stage(name: &str, steps: usize, more: &str) -> String {
 
 impl Case {
     fn new(name: &str, speed: f64) -> Self {
-        let dir = std::env::temp_dir().join(format!("clump_shear_{name}_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = time_limit::new_dir(&format!("clump_shear_{name}"));
         Case { dir, speed }
     }
 
@@ -123,12 +123,12 @@ region = {{ type = "block", min = [-0.5, 1.48, -0.5], max = [1.5, 1.5, 1.5] }}
             free = PARTICLES - AT_FACE,
             stages = stages.join("\n"),
         );
-        let output = Command::new(std::env::current_exe().unwrap())
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
             .args(["--exact", "child", "--ignored", "--nocapture"])
             .env(CASE, &config)
-            .env(OUTPUT, &self.dir)
-            .output()
-            .expect("start the child simulation");
+            .env(OUTPUT, &self.dir);
+        let output = time_limit::output(&mut command, &self.dir);
         assert!(
             output.status.success(),
             "{}",

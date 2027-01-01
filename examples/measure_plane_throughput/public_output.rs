@@ -1,14 +1,9 @@
+use dirt_test_utils::time_limit;
 use std::fs;
 use std::process::{Command, Output};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 fn run_measure_plane_case(name: &str, config_body: &str) -> Output {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock must be after Unix epoch")
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("dirt-{name}-{}-{stamp}", std::process::id()));
-    fs::create_dir_all(&dir).expect("create temporary config directory");
+    let dir = time_limit::new_dir(&format!("dirt-{name}"));
     let config = dir.join("config.toml");
     fs::write(&config, config_body).expect("write temporary config");
 

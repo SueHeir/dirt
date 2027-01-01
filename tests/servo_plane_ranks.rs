@@ -1,6 +1,7 @@
 #![cfg(feature = "mpi_backend")]
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use soil_core::{
     finalize_mpi, CommunicationPlugin, DomainPlugin, GroupPlugin, NeighborPlugin, RunPlugin,
 };
@@ -92,19 +93,13 @@ steps = 10
 }
 
 fn run(size: usize) -> Vec<[f64; 2]> {
-    let output = Command::new("mpirun")
-        .args([
-            "--timeout",
-            "60",
-            "--oversubscribe",
-            "-np",
-            &size.to_string(),
-        ])
+    let mut command = Command::new("mpirun");
+    command
+        .args(["--oversubscribe", "-np", &size.to_string()])
         .arg(std::env::current_exe().unwrap())
         .arg("--nocapture")
-        .env(CHILD, size.to_string())
-        .output()
-        .expect("launch mpirun");
+        .env(CHILD, size.to_string());
+    let output = time_limit::output_without_files(&mut command);
     let stdout = String::from_utf8(output.stdout).unwrap();
     print!("{stdout}");
     assert!(

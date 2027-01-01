@@ -24,4 +24,5 @@ rand.workspace = true
 rand_distr.workspace = true
 
 [dev-dependencies]
+dirt_test_utils.workspace = true
 soil_derive.workspace = true

@@ -4,6 +4,7 @@
 
 use dirt_core::dirt_granular::tangential::ContactHistoryStore;
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -66,8 +67,7 @@ seed = 6
 
 impl Case {
     fn new(name: &str, grid: [usize; 3]) -> Self {
-        let dir = std::env::temp_dir().join(format!("clump_restart_{name}_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = time_limit::new_dir(&format!("clump_restart_{name}"));
         Case {
             grid,
             format: "bincode",
@@ -157,7 +157,7 @@ dt = 1.0e-5
             .env(CASE, config)
             .env(OUTPUT, &self.dir)
             .envs(self.print_last.then_some((PRINT_LAST, "1")));
-        command.output().expect("start the child simulation")
+        time_limit::output(&mut command, &self.dir)
     }
 
     fn state(&self, config: &str) -> State {

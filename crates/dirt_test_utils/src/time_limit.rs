@@ -1,4 +1,4 @@
-//! Runs a child process of a test with a time limit; included by tests that expect MPI errors.
+//! Folders for tests, and child processes with a time limit for tests on several ranks.
 
 use std::fs::File;
 use std::io::{ErrorKind, Write};
@@ -27,13 +27,21 @@ pub fn new_dir(name: &str) -> PathBuf {
         .unwrap()
 }
 
-/// Like [`Command::output`], but fails the test if the process does not end within [`LIMIT`].
+/// Like [`Command::output`], but fails the test if the process does not end within five minutes.
 ///
 /// `mpirun` sometimes hangs after all of its ranks have ended. It is then started once more, with
 /// the files in `dir`, where the process writes, as they were before. A rank that still runs at
 /// the limit is a failure at once.
 pub fn output(command: &mut Command, dir: &Path) -> Output {
     output_within(command, dir, LIMIT, QUIET)
+}
+
+/// [`output`] of a process that writes no files.
+pub fn output_without_files(command: &mut Command) -> Output {
+    let dir = new_dir("time_limit_no_files");
+    let output = output(command, &dir);
+    std::fs::remove_dir_all(dir).unwrap();
+    output
 }
 
 enum End {
@@ -46,6 +54,8 @@ enum End {
 /// Signs of a failure in the output of a rank or of `mpirun`.
 const FAILURES: [&str; 4] = ["panicked", "FAILED", "MPI_ABORT", "exited on signal"];
 
+/// [`output`] with the time `limit`, and with `quiet` as the time without a running rank after which
+/// `mpirun` itself hangs.
 pub fn output_within(
     command: &mut Command,
     dir: &Path,

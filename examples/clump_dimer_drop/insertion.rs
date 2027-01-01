@@ -4,11 +4,9 @@
 
 use dirt_core::dirt_atom::DemAtom;
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::process::{Command, Output};
-
-#[path = "../run/time_limit.rs"]
-mod time_limit;
 
 const CASE: &str = "CLUMP_INSERTION_CONFIG";
 const OUTPUT: &str = "CLUMP_INSERTION_OUTPUT";

@@ -6,6 +6,7 @@ use dirt_core::dirt_atom::DemAtom;
 use dirt_core::dirt_bond::BondRemovals;
 use dirt_core::dirt_granular::tangential::ContactHistoryStore;
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use soil_core::BondStore;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
@@ -93,8 +94,7 @@ struct Run {
 
 impl Case {
     fn new(name: &str, beads: Vec<Bead>, size: [f64; 3], breakage: &'static str) -> Self {
-        let dir = std::env::temp_dir().join(format!("bond_breakage_{name}_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = time_limit::new_dir(&format!("bond_breakage_{name}"));
         Case {
             dir,
             beads,
@@ -200,7 +200,7 @@ steps = {steps}
         if self.remove {
             command.env(REMOVE, "1");
         }
-        let output = command.output().expect("start the child simulation");
+        let output = time_limit::output(&mut command, &self.dir);
         assert!(
             output.status.success(),
             "{}\n{}",

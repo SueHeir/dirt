@@ -3,12 +3,10 @@
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
-
-#[path = "time_limit.rs"]
-mod time_limit;
 
 const CASE: &str = "RATE_RESTART_CONFIG";
 const OUTPUT: &str = "RATE_RESTART_OUTPUT";

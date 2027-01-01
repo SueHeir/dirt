@@ -36,6 +36,8 @@
 //! `push_dem_test_atom` remains available for tests that deliberately exercise malformed
 //! or partially assembled data.
 
+pub mod time_limit;
+
 use grass_app::App;
 use grass_scheduler::{IntoScheduledSystem, ScheduleSet};
 use soil_core::group::{Group, GroupDef};

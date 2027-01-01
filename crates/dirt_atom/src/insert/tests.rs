@@ -1155,8 +1155,8 @@ region = { type = "cylinder", center = [0.01, 0.01], radius = 0.008, axis = "z",
 
 /// Reads two particles, whose fourth column is an x velocity, with extra insertion keys.
 fn csv_velocities(name: &str, extra: &str) -> Result<Vec<[Real; 3]>, InsertFileError> {
-    let file =
-        std::env::temp_dir().join(format!("dirt_csv_velocity_{name}_{}", std::process::id()));
+    let dir = dirt_test_utils::time_limit::new_dir(&format!("dirt_csv_velocity_{name}"));
+    let file = dir.join("particles.csv");
     std::fs::write(&file, "0.2,0.5,0.5,3.0\n0.8,0.5,0.5,4.0\n").unwrap();
     let insert: InsertConfig = toml::from_str(&format!(
         "source = \"file\"\nfile = {file:?}\nformat = \"csv\"\nmaterial = \"glass\"\n\
@@ -1175,7 +1175,7 @@ fn csv_velocities(name: &str, extra: &str) -> Result<Vec<[Real; 3]>, InsertFileE
         &unit_domain(0.0, 1.0),
         &mut 0,
     );
-    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
     result.map(|_| atoms.vel.to_vec())
 }
 

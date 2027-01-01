@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use soil_core::{CommunicationPlugin, DomainPlugin, GroupPlugin, NeighborPlugin, RunPlugin};
 
 const RADIUS: f64 = 0.001;
@@ -221,10 +222,11 @@ fn differences(name: &str, clump: [f64; 6], single: [f64; 6]) -> Vec<String> {
 
 #[test]
 fn every_contact_damps_a_clump_sphere_with_the_mass_of_its_body() {
-    let sheet = std::env::temp_dir().join(format!("dirt_sheet_{}.stl", std::process::id()));
+    let dir = time_limit::new_dir("dirt_sheet");
+    let sheet = dir.join("sheet.stl");
     std::fs::write(&sheet, SHEET).unwrap();
     let failures = failures(&sheet);
-    std::fs::remove_file(&sheet).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

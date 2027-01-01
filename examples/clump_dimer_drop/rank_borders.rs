@@ -6,10 +6,8 @@
 
 use dirt_core::dirt_clump::insert_clump;
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::process::Command;
-
-#[path = "../run/time_limit.rs"]
-mod time_limit;
 
 const CASE: &str = "CLUMP_BORDERS_CASE";
 const OUTPUT: &str = "CLUMP_BORDERS_OUTPUT";

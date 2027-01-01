@@ -3,6 +3,7 @@
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -96,7 +97,7 @@ thermo = {steps}
         if let Some([first, second]) = self.push {
             command.env(PUSH, format!("{first} {second}"));
         }
-        let output = command.output().expect("start the child simulation");
+        let output = time_limit::output_without_files(&mut command);
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success(),

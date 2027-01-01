@@ -3,13 +3,11 @@
 //! Every case runs in its own process, because MPI allows calls from one thread only.
 
 use dirt_core::prelude::*;
+use dirt_test_utils::time_limit;
 use soil_core::BondStore;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Output};
-
-#[path = "../run/time_limit.rs"]
-mod time_limit;
 
 const CASE: &str = "BOND_CREATION_CONFIG";
 const OUTPUT: &str = "BOND_CREATION_OUTPUT";
