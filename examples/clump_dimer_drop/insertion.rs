@@ -50,7 +50,7 @@ region = { type = "block", min = [0.0, 0.0, 0.0], max = [0.03, 0.03, 0.03] }
 
 fn start(inserts: &str, boundary: &str, grid: [usize; 3]) -> Spheres {
     let (output, spheres) = try_start(inserts, boundary, grid);
-    let text = String::from_utf8_lossy(&output.stderr);
+    let text = time_limit::text(&output);
     assert!(output.status.success(), "{text}");
     spheres
 }
@@ -250,7 +250,7 @@ region = {{ type = "block", min = [0.014, 0.014, 0.014], max = [0.016, 0.016, 0.
             (pair([0.0139, 0.0, 0.0], false), "fixed", false),
         ] {
             let (output, spheres) = try_start(&inserts, boundary, grid);
-            let text = String::from_utf8_lossy(&output.stderr);
+            let text = time_limit::text(&output);
             assert_eq!(
                 output.status.success(),
                 !stops,

@@ -99,8 +99,7 @@ fn execute_in_order(
         .env("AUTO_TIMESTEP_TIME", time.to_string())
         .envs(bonds_early.then_some((BONDS_EARLY, "1")));
     let output = time_limit::output(command, &dir);
-    let text = String::from_utf8_lossy(&output.stdout).into_owned()
-        + &String::from_utf8_lossy(&output.stderr);
+    let text = time_limit::text(&output);
     assert!(output.status.success(), "{text}");
     let mut end = End {
         dt: 0.0,

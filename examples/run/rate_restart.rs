@@ -122,8 +122,7 @@ steps = {steps}
                 .envs(print_last.then_some((PRINT_LAST, "1"))),
             &self.dir,
         );
-        let text = String::from_utf8_lossy(&output.stdout).into_owned()
-            + &String::from_utf8_lossy(&output.stderr);
+        let text = time_limit::text(&output);
         let mut particles = Particles::new();
         if !output.status.success() {
             return (false, particles, text);

@@ -40,7 +40,7 @@ fn insert(blocks: &str, boundary: &str, grid: [usize; 3]) -> Spheres {
 }
 
 fn messages(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
+    time_limit::text(output)
 }
 
 /// Starts a run of one step; there are no particles if it stops early.

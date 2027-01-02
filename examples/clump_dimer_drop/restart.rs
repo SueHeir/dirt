@@ -402,7 +402,7 @@ fn a_restart_needs_the_plugin_that_loads_checkpoints_first() {
     case.write_checkpoint();
     let config = case.config(INSERT, "read = true", "steps = 10");
     let output = case.start(&config);
-    let text = String::from_utf8_lossy(&output.stderr);
+    let text = time_limit::text(&output);
     let expected = "to be added after PrintPlugin or CorePlugins";
     assert!(
         !output.status.success() && text.contains(expected),

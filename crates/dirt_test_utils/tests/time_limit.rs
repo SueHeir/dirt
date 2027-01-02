@@ -64,6 +64,55 @@ fn an_mpirun_that_hangs_three_times_fails_and_is_named() {
     assert_eq!(starts, 3);
 }
 
+/// What Open MPI prints, in the error output.
+const NOT_STARTED: &str =
+    "echo \"The PMIx server's listener thread failed to start. We cannot\" >&2";
+
+#[test]
+fn an_mpirun_that_cannot_start_is_started_again() {
+    let text = format!("[ $(wc -l < starts) -le 2 ] && {{ {NOT_STARTED}; exit 213; }}\necho last");
+    let (result, starts) = run(&script("start", "mpirun", &text), 60);
+    assert_eq!((result, starts), (Ok((0, "last\n".to_string())), 3));
+}
+
+#[test]
+fn other_ends_of_mpirun_are_final() {
+    for (case, text, code, starts) in [
+        ("never", format!("{NOT_STARTED}; exit 213"), 213, 3),
+        (
+            "error",
+            "echo The job failed to start >&2; exit 213".into(),
+            213,
+            1,
+        ),
+        ("empty", "exit 0".into(), 0, 1),
+        ("good", NOT_STARTED.into(), 0, 1),
+    ] {
+        let (result, count) = run(&script(case, "mpirun", &text), 60);
+        assert_eq!(
+            (result, count),
+            (Ok((code, String::new())), starts),
+            "{case}"
+        );
+    }
+}
+
+/// The real `mpirun`, with the order that makes Open MPI 5 change the stream.
+#[test]
+fn a_message_in_pieces_is_found_whole() {
+    if Command::new("mpirun").arg("--version").output().is_err() {
+        return; // Builds without MPI are tested on machines that do not have it.
+    }
+    let pieces = "[ \"$OMPI_COMM_WORLD_RANK\" = 0 ] || exit 0\n\
+                  printf 'a whole message' >&2; sleep 0.1; echo row; sleep 0.1; echo >&2";
+    let mut command = Command::new("mpirun");
+    command.args(["--oversubscribe", "-n", "2", "sh", "-c", pieces]);
+    let output = time_limit::output_without_files(&mut command);
+    let text = time_limit::text(&output);
+    assert_eq!(text.matches("a whole message").count(), 1, "{output:?}");
+    assert!(text.contains("row"), "{output:?}");
+}
+
 #[test]
 fn a_rank_that_still_runs_at_the_limit_fails_at_once() {
     let start = Instant::now();

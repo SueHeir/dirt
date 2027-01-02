@@ -166,7 +166,7 @@ fn stops(case: &str, message: &str) {
     for &grid in LAYOUTS {
         let start = Instant::now();
         let output = run(case, "periodic", "", "", grid);
-        let text = String::from_utf8_lossy(&output.stderr);
+        let text = time_limit::text(&output);
         assert!(!output.status.success(), "{case} {grid:?} goes on");
         assert!(text.contains(message), "{case} {grid:?}: {text}");
         assert!(text.contains(&format!("in step {BREAK}")), "{text}");

@@ -92,8 +92,7 @@ thermo = 1
                 .then_some((ONLY_CLUMPS, "1")),
         );
     let output = time_limit::output(command, dir);
-    let text = String::from_utf8_lossy(&output.stdout).into_owned()
-        + &String::from_utf8_lossy(&output.stderr);
+    let text = time_limit::text(&output);
     assert!(output.status.success(), "{text}");
     let mut atoms = vec![0; 4];
     for rank in 0..ranks {

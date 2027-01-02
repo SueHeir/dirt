@@ -31,8 +31,9 @@ pub fn new_dir(name: &str) -> PathBuf {
 
 /// Like [`Command::output`], but fails the test if the process does not end within five minutes.
 ///
-/// `mpirun` sometimes hangs after all of its ranks have ended. It is then started again, up to
-/// three times in all, with the files in `dir`, where the process writes, as they were before.
+/// `mpirun` sometimes hangs after all of its ranks have ended, or cannot start any of them. It is
+/// then started again, up to three times in all, with the files in `dir`, where the process writes,
+/// as they were before.
 /// A rank that still runs at the limit is a failure at once.
 pub fn output(command: &mut Command, dir: &Path) -> Output {
     output_within(command, dir, LIMIT, QUIET)
@@ -46,8 +47,24 @@ pub fn output_without_files(command: &mut Command) -> Output {
     output
 }
 
+/// All that a process wrote, normal output first.
+///
+/// For a job of `mpirun`, look for a message here and not in `stderr` alone. `eprintln!` writes a
+/// line in several pieces, and Open MPI 5 can put a piece without its line break into the normal
+/// output, if the same rank has just written there.
+pub fn text(output: &Output) -> String {
+    [&output.stdout, &output.stderr]
+        .map(|bytes| String::from_utf8_lossy(bytes))
+        .concat()
+}
+
+/// What `mpirun` of Open MPI says if it fails before it starts any rank.
+const NOT_STARTED: &str = "The PMIx server's listener thread failed to start";
+
 enum End {
     Exit(ExitStatus),
+    /// `mpirun` ended with an error before it started any rank.
+    NotStarted(ExitStatus),
     /// `mpirun` hangs although no rank runs any more.
     Mpirun,
     Limit,
@@ -73,15 +90,16 @@ pub fn output_within(
     let mut hung = Vec::new();
     let (end, id, output) = loop {
         let (end, id, output) = attempt(command, limit, quiet);
-        let (End::Mpirun, Some(before)) = (&end, &before) else {
+        let reason = match end {
+            End::Mpirun => "hangs although all of its ranks have ended",
+            End::NotStarted(_) => NOT_STARTED,
+            _ => break (end, id, output),
+        };
+        let Some(before) = before.as_ref().filter(|_| hung.len() + 1 < STARTS) else {
             break (end, id, output);
         };
-        if hung.len() + 1 == STARTS {
-            break (end, id, output);
-        }
         // Not `eprintln!`, whose text `cargo test` hides if the test passes.
-        let text =
-            format!("RETRY: mpirun (process {id}) hangs although all of its ranks have ended\n");
+        let text = format!("RETRY: mpirun (process {id}): {reason}\n");
         let _ = std::io::stderr().write_all(text.as_bytes());
         std::fs::remove_dir_all(dir).unwrap();
         copy_files(before, dir);
@@ -102,7 +120,7 @@ pub fn output_within(
         std::fs::remove_dir_all(before).unwrap();
     }
     let reason = match end {
-        End::Exit(status) => {
+        End::Exit(status) | End::NotStarted(status) => {
             return Output {
                 status,
                 stdout: output[0].clone(),
@@ -149,7 +167,7 @@ fn attempt(command: &mut Command, limit: Duration, quiet: Duration) -> (End, u32
         .expect("start the child simulation");
     let is_mpirun = Path::new(command.get_program()).ends_with("mpirun");
     let end = wait(&mut child, limit, is_mpirun.then_some(quiet));
-    if !matches!(end, End::Exit(_)) {
+    if matches!(end, End::Mpirun | End::Limit) {
         // A working `mpirun` ends its ranks on SIGTERM; one that hangs needs SIGKILL.
         let _ = Command::new("kill").arg(child.id().to_string()).status();
         std::thread::sleep(Duration::from_secs(5));
@@ -158,6 +176,16 @@ fn attempt(command: &mut Command, limit: Duration, quiet: Duration) -> (End, u32
     }
     let text = paths.map(|path| std::fs::read(path).unwrap());
     let _ = std::fs::remove_dir_all(dir);
+    let end = match end {
+        End::Exit(status)
+            if is_mpirun
+                && !status.success()
+                && String::from_utf8_lossy(&text[1]).contains(NOT_STARTED) =>
+        {
+            End::NotStarted(status)
+        }
+        end => end,
+    };
     (end, child.id(), text)
 }
 

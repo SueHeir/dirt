@@ -59,7 +59,7 @@ fn several_ranks_stop_with_one_message() {
         command.args(["--oversubscribe", "-n", ranks]);
         command.arg(std::env::current_exe().unwrap());
         let (output, written) = run(command);
-        let text = String::from_utf8_lossy(&output.stderr);
+        let text = time_limit::text(&output);
         let message = format!("runs on one rank only, not on {ranks}");
         assert!(!output.status.success() && !written, "{text}");
         assert_eq!(text.matches(&message).count(), 1, "{text}");
@@ -75,7 +75,7 @@ fn processes_of_mpirun_stop_without_mpi_too() {
         command.env("OMPI_COMM_WORLD_SIZE", "2");
         command.env("OMPI_COMM_WORLD_RANK", rank);
         let (output, written) = run(command);
-        let text = String::from_utf8_lossy(&output.stderr);
+        let text = time_limit::text(&output);
         assert!(output.status.success() == success && !written, "{text}");
         let found = text.matches("runs on one rank only, not on 2").count();
         assert_eq!(found, messages, "{text}");

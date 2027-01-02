@@ -37,7 +37,7 @@ struct Outcome {
     steps: Vec<BTreeMap<u32, [f64; 3]>>,
     /// Particles counted as removed at fixed faces, after every step.
     removed: Vec<u64>,
-    stderr: String,
+    text: String,
 }
 
 /// Fixed along x; `tilt` is the tilt of y along x, and mirrors the setup if it is negative.
@@ -132,9 +132,9 @@ thermo = 20
         .env(TILT, format!("{tilt:?}"))
         .env(OUTPUT, &dir);
     let output = time_limit::output(command, &dir);
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let text = time_limit::text(&output);
     let case = format!("{stray:?} {tilt} {ranks} ranks");
-    assert!(output.status.success(), "{case}: {stderr}");
+    assert!(output.status.success(), "{case}: {text}");
 
     let mut steps = vec![BTreeMap::new(); STEPS + 1];
     for rank in 0..ranks {
@@ -151,7 +151,7 @@ thermo = 20
     Outcome {
         steps,
         removed,
-        stderr,
+        text,
     }
 }
 
@@ -243,7 +243,12 @@ fn a_particle_beyond_the_cell_is_removed_once_and_counted() {
                 let gone = if stray == Stray::AtStart { 1 } else { 11 };
                 let removed: Vec<u64> = (1..=STEPS).map(|k| u64::from(k >= gone)).collect();
                 assert_eq!(outcome.removed, removed, "{case}");
-                assert_eq!(outcome.stderr.matches(MESSAGE).count(), 1, "{case}");
+                assert_eq!(
+                    outcome.text.matches(MESSAGE).count(),
+                    1,
+                    "{case}: {}",
+                    outcome.text
+                );
                 // No other particle moves differently, also not the one it overlapped.
                 assert_eq!(outcome.steps, expected.steps, "{case}");
             }
