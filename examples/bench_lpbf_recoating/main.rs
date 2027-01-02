@@ -134,7 +134,10 @@ impl RecoatingTracker {
 }
 
 fn main() {
-    let mut app = App::new();
+    run(App::new());
+}
+
+fn run(mut app: App) {
     app.add_plugins(CorePlugins)
         .add_plugins(GranularDefaultPlugins)
         .add_plugins(GravityPlugin)
@@ -441,6 +444,15 @@ fn record_spreading_diagnostics(
         }
     }
 
+    // Each wall force holds the grains of this rank only.
+    for value in [&mut blade_fx, &mut blade_fz, &mut ke, &mut sum_z] {
+        *value = comm.all_reduce_sum_f64(*value);
+    }
+    for count in [&mut n_active, &mut n_behind] {
+        *count = comm.all_reduce_sum_f64(*count as f64) as usize;
+    }
+    max_z = -comm.all_reduce_min_f64(-max_z);
+
     let mean_z = if n_active > 0 {
         sum_z / n_active as f64
     } else {
@@ -455,36 +467,25 @@ fn record_spreading_diagnostics(
         && (tracker.sample_count % tracker.cfg.snapshot_stride == 0);
     tracker.sample_count += 1;
 
-    if comm.rank() == 0 {
-        if take_snap {
-            let snap_id = tracker.snap_count;
-            tracker.snap_count += 1;
-            if let Some(writer) = tracker.snap_writer.as_mut() {
-                for i in 0..nlocal {
-                    if atoms.tag[i] < n_fixed {
-                        continue;
-                    }
-                    writeln!(
-                        writer,
-                        "{},{:.8e},{:.8e},{},{:.8e},{:.8e},{:.8e},{:.8e},{:.8e},{:.8e},{:.8e}",
-                        snap_id,
-                        t,
-                        blade_x,
-                        atoms.tag[i],
-                        atoms.pos[i][0],
-                        atoms.pos[i][1],
-                        atoms.pos[i][2],
-                        atoms.vel[i][0],
-                        atoms.vel[i][1],
-                        atoms.vel[i][2],
-                        dem.radius[i],
-                    )
-                    .unwrap();
-                }
-                writer.flush().unwrap();
-            }
+    if take_snap {
+        let mut values = Vec::new();
+        for i in (0..nlocal).filter(|&i| atoms.tag[i] >= n_fixed) {
+            values.push(atoms.tag[i] as f64);
+            values.extend(atoms.pos[i].map(|x| x as f64));
+            values.extend(atoms.vel[i].map(|v| v as f64));
+            values.push(dem.radius[i]);
         }
+        if comm.rank() == 0 {
+            for rank in 1..comm.size() {
+                values.extend(comm.recv_f64(rank));
+            }
+            write_snapshot(&mut tracker, t, blade_x, &values);
+        } else {
+            comm.send_f64(0, &values);
+        }
+    }
 
+    if comm.rank() == 0 {
         if tracker.sample_count % 20 == 1 {
             println!(
                 "  [lpbf] t={:.4}s  x_blade={:.3}mm  N={}  behind={}  KE={:.3e}J  max_z={:.3}mm",
@@ -499,6 +500,25 @@ fn record_spreading_diagnostics(
 
         write_trace_csv(&tracker, &input);
     }
+}
+
+/// Writes one snapshot; `values` holds tag, position, velocity and radius of each grain.
+fn write_snapshot(tracker: &mut RecoatingTracker, t: f64, blade_x: f64, values: &[f64]) {
+    let snap_id = tracker.snap_count;
+    tracker.snap_count += 1;
+    let Some(writer) = tracker.snap_writer.as_mut() else {
+        return;
+    };
+    let mut grains: Vec<&[f64]> = values.chunks_exact(8).collect();
+    grains.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    for grain in grains {
+        write!(writer, "{snap_id},{t:.8e},{blade_x:.8e},{}", grain[0]).unwrap();
+        for value in &grain[1..] {
+            write!(writer, ",{value:.8e}").unwrap();
+        }
+        writeln!(writer).unwrap();
+    }
+    writer.flush().unwrap();
 }
 
 fn write_trace_csv(tracker: &RecoatingTracker, input: &Input) {
@@ -524,6 +544,9 @@ fn write_trace_csv(tracker: &RecoatingTracker, input: &Input) {
         .unwrap();
     }
 }
+
+#[cfg(test)]
+mod ranks;
 
 #[cfg(test)]
 mod tests {
