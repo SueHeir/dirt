@@ -68,6 +68,7 @@ impl ReboundTracker {
 fn main() {
     let mut app = App::new();
     app.add_plugins(CorePlugins)
+        .add_plugins(OneRankPlugin)
         .add_plugins(GranularDefaultPlugins);
 
     app.add_resource(ReboundTracker::new());

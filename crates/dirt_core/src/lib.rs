@@ -164,6 +164,9 @@ pub use soil_print;
 /// Velocity Verlet time integration for translational degrees of freedom.
 pub use soil_verlet;
 
+mod one_rank;
+pub use one_rank::OneRankPlugin;
+
 use grass_app::prelude::*;
 
 /// Core simulation infrastructure plugin group.
@@ -249,7 +252,7 @@ impl PluginGroup for CorePlugins {
 /// - [`ScheduleSet`](grass_scheduler::ScheduleSet) — system ordering
 pub mod prelude {
     // Plugin groups defined in this crate
-    pub use crate::CorePlugins;
+    pub use crate::{CorePlugins, OneRankPlugin};
 
     // DEM plugins and config types
     pub use dirt_atom::{

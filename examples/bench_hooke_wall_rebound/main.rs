@@ -50,6 +50,7 @@ impl WallReboundTracker {
 fn main() {
     let mut app = App::new();
     app.add_plugins(CorePlugins)
+        .add_plugins(OneRankPlugin)
         .add_plugins(GranularDefaultPlugins)
         .add_plugins(WallPlugin);
 

@@ -51,21 +51,22 @@ fn main() {
         .get(1)
         .map(|p| p.replace(".toml", "_stats.csv"))
         .unwrap_or_else(|| "hopper_quiescence_stats.csv".into());
+    let mut app = App::new();
+    // GranularDefaultPlugins minus HertzMindlinContactPlugin, which is replaced
+    // by this example's QuiescentContactPlugin.
+    let use_stock = std::env::var("USE_STOCK_CONTACT").is_ok();
+    app.add_plugins(CorePlugins)
+        .add_plugins(OneRankPlugin)
+        .add_plugins(DemAtomPlugin)
+        .add_plugins(DemAtomInsertPlugin)
+        .add_plugins(VelocityVerletPlugin::new());
+
     let mut csv = File::create(&csv_path).expect("create stats csv");
     writeln!(
         csv,
         "step,elapsed_s,ke_total,n_atoms,n_discharged,n_active,n_adjacent,n_asleep,pairs,skipped_pairs,top_z"
     )
     .unwrap();
-
-    let mut app = App::new();
-    // GranularDefaultPlugins minus HertzMindlinContactPlugin, which is replaced
-    // by this example's QuiescentContactPlugin.
-    let use_stock = std::env::var("USE_STOCK_CONTACT").is_ok();
-    app.add_plugins(CorePlugins)
-        .add_plugins(DemAtomPlugin)
-        .add_plugins(DemAtomInsertPlugin)
-        .add_plugins(VelocityVerletPlugin::new());
     if use_stock {
         app.add_plugins(HertzMindlinContactPlugin);
     } else {

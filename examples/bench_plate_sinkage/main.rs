@@ -44,6 +44,7 @@ impl SinkageTracker {
 fn main() {
     let mut app = App::new();
     app.add_plugins(CorePlugins)
+        .add_plugins(OneRankPlugin)
         .add_plugins(GranularDefaultPlugins)
         .add_plugins(GravityPlugin) // bed settles under gravity before the plate presses
         .add_plugins(WallPlugin);

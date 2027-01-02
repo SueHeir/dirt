@@ -74,11 +74,11 @@ impl Recorder {
 
 fn main() {
     let spec = BenchSpec::from_argv();
-    write_specimen_particles(&spec);
 
     let mut app = App::new();
-    app.add_plugins(CorePlugins)
-        .add_plugins(GranularDefaultPlugins)
+    app.add_plugins(CorePlugins).add_plugins(OneRankPlugin);
+    write_specimen_particles(&spec);
+    app.add_plugins(GranularDefaultPlugins)
         .add_plugins(FixesPlugin)
         .add_plugins(DemBondPlugin);
 

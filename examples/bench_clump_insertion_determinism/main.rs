@@ -19,6 +19,7 @@ fn main() -> std::io::Result<()> {
 
     let mut app = App::new();
     app.add_plugins(CorePlugins)
+        .add_plugins(OneRankPlugin)
         .add_plugins(GranularDefaultPlugins)
         .add_plugins(ClumpPlugin);
     app.start();

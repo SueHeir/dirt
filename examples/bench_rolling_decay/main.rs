@@ -64,6 +64,7 @@ impl RollingTracker {
 fn main() {
     let mut app = App::new();
     app.add_plugins(CorePlugins)
+        .add_plugins(OneRankPlugin)
         .add_plugins(GranularDefaultPlugins)
         .add_plugins(GravityPlugin) // body force F = m g
         .add_plugins(WallPlugin); // frictional + rolling floor wall (z = 0)

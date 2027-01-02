@@ -74,6 +74,7 @@ impl CundallTracker {
 fn main() {
     let mut app = App::new();
     app.add_plugins(CorePlugins)
+        .add_plugins(OneRankPlugin)
         .add_plugins(GranularDefaultPlugins) // DEM atom + rotational Verlet
         .add_plugins(GravityPlugin) // body force F = m g (linear driver)
         .add_plugins(FixesPlugin); // provides the [[cundall]] fix under test
